@@ -13,14 +13,20 @@ export async function GET() {
     const { data: students, error } = await supabase
       .from("profiles")
       .select("*")
-      .eq("role", "student")
-      .order("created_at", { ascending: false });
+      .eq("role", "student");
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ students: students || [] });
+    const sortedStudents = (students || []).sort((a: any, b: any) => {
+      if (a.created_at && b.created_at) {
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      }
+      return 0;
+    });
+
+    return NextResponse.json({ students: sortedStudents });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }

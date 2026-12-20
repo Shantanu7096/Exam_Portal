@@ -7,6 +7,7 @@ import { Users, Plus, Shield, Check, RefreshCw, AlertCircle, ShieldCheck, ArrowR
 export default function StudentManagementPage() {
   const [students, setStudents] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
 
   const [newStudent, setNewStudent] = useState({
@@ -18,13 +19,17 @@ export default function StudentManagementPage() {
   const fetchStudents = async () => {
     try {
       setLoading(true);
-      const res = await fetch("/api/admin/students");
+      setErrorMsg(null);
+      const res = await fetch("/api/admin/students", { cache: "no-store" });
+      const data = await res.json();
       if (res.ok) {
-        const data = await res.json();
         setStudents(data.students || []);
+      } else {
+        setErrorMsg(data.error || "Failed to load student accounts.");
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      setErrorMsg(e?.message || "Network error loading students.");
     } finally {
       setLoading(false);
     }
@@ -106,6 +111,13 @@ export default function StudentManagementPage() {
       </div>
 
       {/* Student List Table */}
+      {errorMsg && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs font-semibold flex items-center space-x-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
@@ -151,7 +163,7 @@ export default function StudentManagementPage() {
                       {student.full_name}
                     </td>
                     <td className="py-3.5 px-6 font-mono text-xs text-slate-500">
-                      TCS-{student.id.substring(0, 8).toUpperCase()}
+                      CAND-{student.id.substring(0, 8).toUpperCase()}
                     </td>
                     <td className="py-3.5 px-6">
                       <span

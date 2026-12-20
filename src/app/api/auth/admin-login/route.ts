@@ -48,8 +48,7 @@ export async function POST(req: NextRequest) {
     if (error) {
       let friendlyError = error.message;
       if (friendlyError.includes("Invalid login credentials")) {
-        friendlyError =
-          "Invalid email or password. Please use admin@exam.com with AdminPassword@123.";
+        friendlyError = "Invalid email or password. Please verify your administrator credentials.";
       }
       return NextResponse.json({ error: friendlyError }, { status: 401 });
     }
