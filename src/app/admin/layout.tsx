@@ -13,6 +13,7 @@ import {
   Layers,
 } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
+import SignOutButton from "@/components/SignOutButton";
 
 export default function AdminLayout({
   children,
@@ -99,13 +100,11 @@ export default function AdminLayout({
         </nav>
 
         <div className="p-4 border-t border-slate-800">
-          <Link
-            href="/login"
-            className="flex items-center space-x-2 text-xs text-rose-400 hover:text-rose-300 px-3 py-2 rounded transition"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Sign Out / Switch</span>
-          </Link>
+          <SignOutButton
+            redirectTo="/admin/login"
+            label="Sign Out"
+            className="w-full flex items-center space-x-2 text-xs text-rose-400 hover:text-rose-300 px-3 py-2 rounded transition"
+          />
         </div>
       </aside>
 

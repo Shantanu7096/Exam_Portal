@@ -19,41 +19,10 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [checkingAuth, setCheckingAuth] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const supabase = createClient();
-
-  // If already authenticated as admin, automatically forward to /admin
-  useEffect(() => {
-    let isMounted = true;
-    const checkActiveSession = async () => {
-      try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-
-        if (user && isMounted) {
-          const role = user.user_metadata?.role;
-          if (role === "admin" || user.email === "admin@exam.com") {
-            setSuccessMessage("Active admin session detected. Redirecting...");
-            window.location.href = "/admin";
-            return;
-          }
-        }
-      } catch (err) {
-        console.error("Session check error:", err);
-      } finally {
-        if (isMounted) setCheckingAuth(false);
-      }
-    };
-
-    checkActiveSession();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
 
 
   const handleAdminLogin = async (e: React.FormEvent) => {
@@ -131,13 +100,6 @@ export default function AdminLoginPage() {
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="bg-slate-900 border border-slate-800 py-8 px-6 shadow-2xl rounded-2xl sm:px-10">
-          {checkingAuth && (
-            <div className="mb-4 text-center text-xs text-purple-300 flex items-center justify-center space-x-2">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Verifying current session...</span>
-            </div>
-          )}
-
           {successMessage && (
             <div className="mb-5 p-3.5 bg-emerald-950/60 border border-emerald-800 rounded-lg text-emerald-300 text-xs flex items-start space-x-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />

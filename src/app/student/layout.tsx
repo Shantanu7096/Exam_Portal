@@ -3,6 +3,7 @@ import Link from "next/link";
 import { LogOut, Trophy, Mic, LayoutGrid } from "lucide-react";
 import StudentCopilot from "@/components/student/StudentCopilot";
 import BrandLogo from "@/components/BrandLogo";
+import SignOutButton from "@/components/SignOutButton";
 
 export default function StudentLayout({
   children,
@@ -40,13 +41,11 @@ export default function StudentLayout({
               <Trophy className="w-4 h-4 text-amber-500" />
               <span className="hidden sm:inline">Leaderboard</span>
             </Link>
-            <Link
-              href="/login"
+            <SignOutButton
+              redirectTo="/login"
+              label="Sign Out"
               className="text-xs font-semibold text-rose-600 border border-rose-200 hover:bg-rose-50 px-3 py-1.5 rounded-md transition flex items-center space-x-1"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Switch User</span>
-            </Link>
+            />
           </nav>
         </div>
       </header>
