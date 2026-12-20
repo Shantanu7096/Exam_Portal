@@ -12,8 +12,6 @@ import {
 } from "lucide-react";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-import SeedDatabaseButton from "@/components/admin/SeedDatabaseButton";
-
 export const dynamic = "force-dynamic";
 
 export default async function AdminDashboardPage() {
@@ -47,10 +45,9 @@ export default async function AdminDashboardPage() {
             Admin Overview & Control Center
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Manage TCS iON / Infosys mock exams, review candidate proctoring logs, and generate AI test sets.
+            Manage scheduled mock exams, review candidate proctoring logs, and generate AI test sets.
           </p>
         </div>
-        <SeedDatabaseButton />
       </div>
 
       {/* Metric Cards */}

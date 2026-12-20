@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "TCS iON / Infosys Assessment Portal",
-  description: "Enterprise Examination and Practice Portal with Anti-Cheat & AI Proctoring",
+  title: "PrepPulse — Assessment & Placement Prep Portal",
+  description: "Enterprise Examination, AI Study Copilot, Mock Interviews, and Proctored Assessment Platform",
 };
 
 export default function RootLayout({

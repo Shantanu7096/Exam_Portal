@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/auth-guard";
+
+export const dynamic = "force-dynamic";
 
 function parseExamMetadata(desc: string | null) {
   if (!desc) {
@@ -30,6 +33,9 @@ function parseExamMetadata(desc: string | null) {
 }
 
 export async function GET() {
+  const { errorResponse } = await requireAdmin();
+  if (errorResponse) return errorResponse;
+
   try {
     const supabase = createAdminClient();
     const { data: exams, error } = await supabase
@@ -59,6 +65,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const { errorResponse } = await requireAdmin();
+  if (errorResponse) return errorResponse;
+
   try {
     const {
       title,
@@ -116,6 +125,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const { errorResponse } = await requireAdmin();
+  if (errorResponse) return errorResponse;
+
   try {
     const { examId, isActive, isScheduled, startTime, endTime, summary } =
       await req.json();

@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/auth-guard";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const { errorResponse } = await requireAdmin();
+  if (errorResponse) return errorResponse;
+
   try {
     const supabase = createAdminClient();
     const { data: students, error } = await supabase
@@ -14,39 +20,16 @@ export async function GET() {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    // If empty, return mock students for demonstration
-    if (!students || students.length === 0) {
-      return NextResponse.json({
-        students: [
-          {
-            id: "11111111-1111-1111-1111-111111111111",
-            full_name: "Aakash Verma",
-            role: "student",
-            allowed_attempts: 3,
-          },
-          {
-            id: "22222222-2222-2222-2222-222222222222",
-            full_name: "Pooja Hegde",
-            role: "student",
-            allowed_attempts: 2,
-          },
-          {
-            id: "33333333-3333-3333-3333-333333333333",
-            full_name: "Siddharth Rao",
-            role: "student",
-            allowed_attempts: 5,
-          },
-        ],
-      });
-    }
-
-    return NextResponse.json({ students });
+    return NextResponse.json({ students: students || [] });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
 
 export async function PATCH(req: NextRequest) {
+  const { errorResponse } = await requireAdmin();
+  if (errorResponse) return errorResponse;
+
   try {
     const { studentId, allowedAttempts } = await req.json();
     const supabase = createAdminClient();
@@ -67,11 +50,13 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const { errorResponse } = await requireAdmin();
+  if (errorResponse) return errorResponse;
+
   try {
-    const { fullName, email, allowedAttempts = 3 } = await req.json();
+    const { fullName, allowedAttempts = 3 } = await req.json();
     const supabase = createAdminClient();
 
-    // Insert new profile directly
     const { data, error } = await supabase
       .from("profiles")
       .insert({

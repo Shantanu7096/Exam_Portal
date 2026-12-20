@@ -53,6 +53,23 @@ export async function middleware(request: NextRequest) {
       return response;
     }
 
+    // Protect /api/admin/* endpoints
+    if (path.startsWith("/api/admin")) {
+      if (!user) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (profile?.role !== "admin") {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      return response;
+    }
+
     // Protected paths
     if (!user) {
       if (path.startsWith("/admin")) {
@@ -75,9 +92,7 @@ export async function middleware(request: NextRequest) {
         .eq("id", user.id)
         .maybeSingle();
 
-      const userRole = profile?.role || user.user_metadata?.role;
-
-      if (userRole !== "admin") {
+      if (profile?.role !== "admin") {
         return NextResponse.redirect(new URL("/student/dashboard", request.url));
       }
     }

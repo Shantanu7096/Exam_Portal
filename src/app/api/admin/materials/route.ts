@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/auth-guard";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const { errorResponse } = await requireAdmin();
+  if (errorResponse) return errorResponse;
+
   try {
     const supabase = createAdminClient();
     const { data: files, error } = await supabase.storage
@@ -63,6 +69,9 @@ export async function GET() {
 const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 
 export async function POST(req: NextRequest) {
+  const { errorResponse } = await requireAdmin();
+  if (errorResponse) return errorResponse;
+
   try {
     const contentTypeHeader = req.headers.get("content-type") || "";
     const supabase = createAdminClient();
@@ -87,7 +96,17 @@ export async function POST(req: NextRequest) {
       }
 
       const timestamp = Date.now();
-      const cleanFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+      let cleanFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const lowerName = cleanFileName.toLowerCase();
+      if (category === "Syllabus Guide" && !lowerName.includes("syllabus")) {
+        cleanFileName = `syllabus_${cleanFileName}`;
+      } else if (category === "Formula Sheet" && !lowerName.includes("formula") && !lowerName.includes("sheet")) {
+        cleanFileName = `formula_${cleanFileName}`;
+      } else if (category === "Question Bank" && !lowerName.includes("question") && !lowerName.includes("bank") && !lowerName.includes("pyq")) {
+        cleanFileName = `question_bank_${cleanFileName}`;
+      } else if (category === "Reference Book" && !lowerName.includes("book") && !lowerName.includes("textbook")) {
+        cleanFileName = `book_${cleanFileName}`;
+      }
       const storagePath = folder
         ? `${folder}/${timestamp}_${cleanFileName}`
         : `${timestamp}_${cleanFileName}`;
@@ -179,6 +198,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const { errorResponse } = await requireAdmin();
+  if (errorResponse) return errorResponse;
+
   try {
     const { searchParams } = new URL(req.url);
     const fileName = searchParams.get("fileName");

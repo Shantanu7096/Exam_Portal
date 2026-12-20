@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractQuestionsFromImage } from "@/lib/gemini";
+import { requireAdmin } from "@/lib/auth-guard";
 
 export async function POST(req: NextRequest) {
+  const { errorResponse } = await requireAdmin();
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await req.json();
     const { imageBase64, mimeType } = body || {};

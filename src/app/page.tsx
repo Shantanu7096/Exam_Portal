@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Shield, Sparkles, BookOpen, CheckCircle, ArrowRight, Layers, Users } from "lucide-react";
+import BrandLogo from "@/components/BrandLogo";
 
 export default function HomePage({
   searchParams,
@@ -15,17 +16,7 @@ export default function HomePage({
       {/* Header */}
       <header className="border-b border-slate-800 bg-slate-900/60 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <div className="w-9 h-9 bg-blue-600 rounded-lg flex items-center justify-center font-bold text-white text-lg shadow-md">
-              iON
-            </div>
-            <div>
-              <span className="font-bold text-base tracking-wide">Assessment Portal</span>
-              <span className="ml-2 text-[10px] font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded">
-                TCS & Infosys Clone
-              </span>
-            </div>
-          </div>
+          <BrandLogo subtitle="Proctored Assessment & Prep Suite" />
 
           <div className="flex items-center space-x-4">
             <Link
@@ -53,9 +44,8 @@ export default function HomePage({
         </h1>
 
         <p className="text-slate-400 text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-          Pixel-perfect replication of TCS iON and Infosys assessment interfaces with
-          split-screen palettes, 3-strike tab anti-cheat, and automated question generation
-          via Google Gemini AI.
+          Proctored placement assessments, AI-powered mock interviews, syllabus &amp; study
+          libraries, live leaderboards, and automated question generation via Google Gemini AI.
         </p>
 
         {/* Action Buttons */}
@@ -84,9 +74,9 @@ export default function HomePage({
             <div className="w-10 h-10 bg-blue-500/10 border border-blue-500/20 text-blue-400 rounded-lg flex items-center justify-center mb-4">
               <Layers className="w-5 h-5" />
             </div>
-            <h3 className="font-bold text-white text-base mb-2">TCS / Infosys Split UI</h3>
+            <h3 className="font-bold text-white text-base mb-2">Smart Split-Screen Exam UI</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              5-state color-coded Question Palette (Gray, Red, Green, Purple, Purple-with-Dot) with Save & Next, Clear Response, and Review toggles.
+              Color-coded Question Palette (Attempted, Not Attempted, Review, Not Visited) with Save &amp; Next, Clear Response, and live right-side timer.
             </p>
           </div>
 

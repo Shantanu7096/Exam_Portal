@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Layers,
 } from "lucide-react";
+import BrandLogo from "@/components/BrandLogo";
 
 export default function AdminLayout({
   children,
@@ -22,14 +23,8 @@ export default function AdminLayout({
     <div className="min-h-screen bg-slate-100 flex font-sans">
       {/* Sidebar */}
       <aside className="w-64 bg-[#1e293b] text-white flex flex-col shrink-0 border-r border-slate-800">
-        <div className="h-16 flex items-center px-6 border-b border-slate-700/80">
-          <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center font-bold text-white text-base mr-3 shadow">
-            A
-          </div>
-          <div>
-            <h1 className="font-bold text-sm tracking-wide">Portal Admin</h1>
-            <p className="text-[10px] text-slate-400">TCS / Infosys Controller</p>
-          </div>
+        <div className="h-16 flex items-center px-5 border-b border-slate-700/80">
+          <BrandLogo subtitle="Exam Controller" size="sm" />
         </div>
 
         <nav className="flex-1 px-4 py-6 space-y-1 text-sm font-medium">

@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateQuestionsFromText } from "@/lib/gemini";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/auth-guard";
 
 export async function POST(req: NextRequest) {
+  const { errorResponse } = await requireAdmin();
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await req.json();
     const {
