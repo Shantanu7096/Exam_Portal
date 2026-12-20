@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
 import {
   BookOpen,
   UploadCloud,
@@ -67,28 +68,57 @@ export default function StudyMaterialsPage() {
       return;
     }
 
+    const maxBytes = 50 * 1024 * 1024; // 50 MB
+    if (selectedFile.size > maxBytes) {
+      alert("File exceeds the 50 MB maximum size limit.");
+      return;
+    }
+
     try {
       setUploading(true);
-      const formData = new FormData();
-      formData.append("file", selectedFile);
-      formData.append("category", uploadCategory);
 
+      // Step 1: Request a signed upload URL from the API (small JSON payload, avoids Vercel's 4.5 MB limit)
       const res = await fetch("/api/admin/materials", {
         method: "POST",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: selectedFile.name,
+          fileSize: selectedFile.size,
+          category: uploadCategory,
+        }),
       });
 
-      const data = await res.json();
-      if (res.ok) {
-        alert("Study material uploaded successfully!");
-        setShowUploadModal(false);
-        setSelectedFile(null);
-        fetchMaterials();
-      } else {
-        alert(data.error || "Failed to upload file.");
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error(rawText || `Server returned ${res.status} ${res.statusText}`);
       }
+
+      if (!res.ok || !data.path || !data.token) {
+        throw new Error(data.error || "Failed to initialize file upload.");
+      }
+
+      // Step 2: Upload the file directly from the browser to Supabase Storage
+      const supabase = createClient();
+      const { error: uploadError } = await supabase.storage
+        .from("study-materials")
+        .uploadToSignedUrl(data.path, data.token, selectedFile, {
+          contentType: selectedFile.type || "application/octet-stream",
+          upsert: true,
+        });
+
+      if (uploadError) {
+        throw new Error(uploadError.message || "Failed to upload file to storage.");
+      }
+
+      alert("Study material uploaded successfully!");
+      setShowUploadModal(false);
+      setSelectedFile(null);
+      fetchMaterials();
     } catch (err: any) {
-      alert("Upload error: " + err.message);
+      alert("Upload error: " + (err?.message || "Unexpected upload error"));
     } finally {
       setUploading(false);
     }

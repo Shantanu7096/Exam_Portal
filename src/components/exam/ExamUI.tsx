@@ -15,6 +15,7 @@ import {
   Send,
 } from "lucide-react";
 import { Question, QuestionStatus, UserResponse } from "@/types/exam";
+import { parseQuestionContent } from "@/lib/question-format";
 
 interface ExamUIProps {
   examId: string;
@@ -386,9 +387,27 @@ export default function ExamUI({
 
           {/* Question Text & Options Scrollable Area */}
           <div className="flex-1 overflow-y-auto p-6 lg:p-8">
-            <div className="prose max-w-none text-slate-900 mb-6 font-medium text-base whitespace-pre-wrap leading-relaxed">
-              {activeQuestion.question_text}
-            </div>
+            {(() => {
+              const parsed = parseQuestionContent(activeQuestion.question_text);
+              return (
+                <>
+                  {parsed.imageUrl && (
+                    <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50 p-3 flex justify-center">
+                      <img
+                        src={parsed.imageUrl}
+                        alt={`Question ${currentIndex + 1}`}
+                        className="max-h-96 w-auto object-contain rounded-lg"
+                      />
+                    </div>
+                  )}
+                  {parsed.text && (
+                    <div className="prose max-w-none text-slate-900 mb-6 font-medium text-base whitespace-pre-wrap leading-relaxed">
+                      {parsed.text}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             {/* MCQ Options */}
             {activeQuestion.type === "mcq" && activeQuestion.options_json && (

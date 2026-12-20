@@ -14,6 +14,7 @@ import {
   HelpCircle,
   ShieldAlert,
 } from "lucide-react";
+import { parseQuestionContent } from "@/lib/question-format";
 
 export default function StudentExamResultsPage() {
   const params = useParams();
@@ -195,9 +196,27 @@ export default function StudentExamResultsPage() {
                 </div>
               </div>
 
-              <div className="text-sm font-medium text-slate-900 whitespace-pre-wrap leading-relaxed mb-4">
-                {q.question_text}
-              </div>
+              {(() => {
+                const parsed = parseQuestionContent(q.question_text);
+                return (
+                  <>
+                    {parsed.imageUrl && (
+                      <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-2 flex justify-center">
+                        <img
+                          src={parsed.imageUrl}
+                          alt={`Question ${idx + 1}`}
+                          className="max-h-72 w-auto object-contain rounded"
+                        />
+                      </div>
+                    )}
+                    {parsed.text && (
+                      <div className="text-sm font-medium text-slate-900 whitespace-pre-wrap leading-relaxed mb-4">
+                        {parsed.text}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
 
               {/* MCQ Options Display */}
               {q.type === "mcq" && q.options_json && (

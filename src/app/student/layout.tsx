@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { BookOpen, User, LogOut, CheckCircle, Award } from "lucide-react";
+import StudentCopilot from "@/components/student/StudentCopilot";
 
 export default function StudentLayout({
   children,
@@ -44,6 +45,8 @@ export default function StudentLayout({
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {children}
       </main>
+
+      <StudentCopilot />
     </div>
   );
 }

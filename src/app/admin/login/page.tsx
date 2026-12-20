@@ -12,7 +12,6 @@ import {
   Eye,
   EyeOff,
   CheckCircle2,
-  Sparkles,
 } from "lucide-react";
 
 export default function AdminLoginPage() {
@@ -56,11 +55,6 @@ export default function AdminLoginPage() {
     };
   }, []);
 
-  const handleQuickFill = () => {
-    setEmail("admin@exam.com");
-    setPassword("AdminPassword@123");
-    setErrorMessage(null);
-  };
 
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,7 +108,7 @@ export default function AdminLoginPage() {
       console.error("Admin login error:", err);
       let msg = err.message || "Failed to authenticate administrator.";
       if (msg.includes("Invalid login credentials")) {
-        msg = "Invalid email or password. Please verify your credentials or click 'Auto-Fill Super Admin'.";
+        msg = "Invalid email or password. Please verify your credentials.";
       }
       setErrorMessage(msg);
       setLoading(false);
@@ -158,21 +152,6 @@ export default function AdminLoginPage() {
             </div>
           )}
 
-          {/* Quick Credential Helper Pill */}
-          <div className="mb-5 p-3 bg-purple-950/40 border border-purple-800/60 rounded-xl flex items-center justify-between">
-            <div className="text-[11px] text-purple-200">
-              <p className="font-semibold text-white">Default Admin Account</p>
-              <p className="text-purple-400 font-mono text-[10px]">admin@exam.com</p>
-            </div>
-            <button
-              type="button"
-              onClick={handleQuickFill}
-              className="px-2.5 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded text-[11px] font-bold flex items-center space-x-1 transition shadow"
-            >
-              <Sparkles className="w-3 h-3" />
-              <span>Auto-Fill</span>
-            </button>
-          </div>
 
           <form onSubmit={handleAdminLogin} className="space-y-4">
             <div>

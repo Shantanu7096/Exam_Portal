@@ -1,24 +1,72 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { useParams, useRouter } from "next/navigation";
+import React, { useState, useEffect, useRef } from "react";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
   Plus,
   Trash2,
-  Code,
-  FileText,
-  Clock,
   ArrowLeft,
-  CheckCircle2,
   Play,
-  HelpCircle,
+  Image as ImageIcon,
+  Sparkles,
+  UploadCloud,
+  Loader2,
+  X,
+  CheckCircle2,
 } from "lucide-react";
 import { Question } from "@/types/exam";
+import { createClient } from "@/lib/supabase/client";
+import {
+  parseQuestionContent,
+  formatQuestionWithImage,
+} from "@/lib/question-format";
+
+interface ExtractedQuestion {
+  question_text: string;
+  type: "mcq" | "essay";
+  options: string[];
+  correct_answer: string;
+  explanation?: string;
+}
+
+async function compressImageToBase64(
+  file: File
+): Promise<{ base64: string; mimeType: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Failed to read image file."));
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onerror = () => reject(new Error("Invalid image file."));
+      img.onload = () => {
+        const maxDim = 1600;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const scale = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * scale);
+          height = Math.round(height * scale);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas context unavailable."));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+        resolve({ base64: dataUrl, mimeType: "image/jpeg" });
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export default function ExamQuestionEditorPage() {
   const params = useParams();
-  const router = useRouter();
   const examId = params?.id as string;
 
   const [exam, setExam] = useState<any>(null);
@@ -33,6 +81,17 @@ export default function ExamQuestionEditorPage() {
   const [marks, setMarks] = useState(1);
   const [negativeMarks, setNegativeMarks] = useState(0.25);
   const [isAdding, setIsAdding] = useState(false);
+
+  // Image upload / AI extraction state
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [attachedImageUrl, setAttachedImageUrl] = useState<string | null>(null);
+  const [extractingImage, setExtractingImage] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [extractedBatch, setExtractedBatch] = useState<ExtractedQuestion[]>([]);
+  const [savingBatch, setSavingBatch] = useState(false);
+  const [imageStatusMsg, setImageStatusMsg] = useState<string | null>(null);
 
   const fetchExamAndQuestions = async () => {
     try {
@@ -54,9 +113,202 @@ export default function ExamQuestionEditorPage() {
     if (examId) fetchExamAndQuestions();
   }, [examId]);
 
+  useEffect(() => {
+    return () => {
+      if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
+    };
+  }, [imagePreviewUrl]);
+
+  const handleImageSelect = (file: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      alert("Please select a valid image file (PNG, JPG, WEBP).");
+      return;
+    }
+    if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
+    setSelectedImageFile(file);
+    setImagePreviewUrl(URL.createObjectURL(file));
+    setImageStatusMsg(null);
+    setExtractedBatch([]);
+  };
+
+  const clearSelectedImage = () => {
+    if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
+    setSelectedImageFile(null);
+    setImagePreviewUrl(null);
+    setExtractedBatch([]);
+    setImageStatusMsg(null);
+    if (imageInputRef.current) imageInputRef.current.value = "";
+  };
+
+  const loadQuestionIntoForm = (q: ExtractedQuestion) => {
+    setQType(q.type === "essay" ? "essay" : "mcq");
+    setQuestionText(q.question_text || "");
+    if (q.type !== "essay") {
+      const padded = [
+        q.options?.[0] || "",
+        q.options?.[1] || "",
+        q.options?.[2] || "",
+        q.options?.[3] || "",
+      ];
+      setOptions(padded);
+    } else {
+      setOptions(["", "", "", ""]);
+    }
+    setCorrectAnswer(q.correct_answer || "");
+    setAttachedImageUrl(null);
+  };
+
+  const handleExtractWithAI = async () => {
+    if (!selectedImageFile) return;
+    try {
+      setExtractingImage(true);
+      setImageStatusMsg(null);
+      const { base64, mimeType } = await compressImageToBase64(selectedImageFile);
+
+      const res = await fetch("/api/admin/extract-questions-from-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64: base64, mimeType }),
+      });
+
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error(rawText || "Invalid response from extraction API.");
+      }
+
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to extract questions.");
+      }
+
+      const found: ExtractedQuestion[] = data.questions || [];
+      if (found.length === 1) {
+        loadQuestionIntoForm(found[0]);
+        setImageStatusMsg(
+          "1 question extracted and filled into the form below. Review and click Add Question."
+        );
+      } else if (found.length > 1) {
+        setExtractedBatch(found);
+        setImageStatusMsg(
+          `Extracted ${found.length} questions! You can add all at once or load any into the form.`
+        );
+      }
+    } catch (err: any) {
+      alert("AI Extraction Error: " + (err?.message || "Failed to extract"));
+    } finally {
+      setExtractingImage(false);
+    }
+  };
+
+  const handleSaveBatch = async () => {
+    if (extractedBatch.length === 0) return;
+    try {
+      setSavingBatch(true);
+      let addedCount = 0;
+      for (const q of extractedBatch) {
+        const type = q.type === "essay" ? "essay" : "mcq";
+        const opts =
+          type === "mcq"
+            ? [
+                q.options?.[0] || "Option A",
+                q.options?.[1] || "Option B",
+                q.options?.[2] || "Option C",
+                q.options?.[3] || "Option D",
+              ]
+            : null;
+
+        const res = await fetch(`/api/admin/exams/${examId}/questions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            questionText: q.question_text,
+            type,
+            options: opts,
+            correctAnswer: q.correct_answer || (opts ? opts[0] : "Model Answer"),
+            marks,
+            negativeMarks: type === "mcq" ? negativeMarks : 0,
+          }),
+        });
+        if (res.ok) addedCount++;
+      }
+
+      setExtractedBatch([]);
+      clearSelectedImage();
+      await fetchExamAndQuestions();
+      alert(`Successfully added ${addedCount} extracted questions to the exam!`);
+    } catch (err: any) {
+      alert("Batch save error: " + err.message);
+    } finally {
+      setSavingBatch(false);
+    }
+  };
+
+  const handleAttachImageDirectly = async () => {
+    if (!selectedImageFile) return;
+    try {
+      setUploadingImage(true);
+      setImageStatusMsg(null);
+
+      // 1. Get signed upload URL for question-images folder
+      const res = await fetch("/api/admin/materials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: selectedImageFile.name,
+          fileSize: selectedImageFile.size,
+          folder: "question-images",
+        }),
+      });
+
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error(rawText || "Failed to initialize image upload.");
+      }
+
+      if (!res.ok || !data.path || !data.token || !data.publicUrl) {
+        throw new Error(data.error || "Failed to get upload URL.");
+      }
+
+      // 2. Upload directly to Supabase Storage
+      const supabase = createClient();
+      const { error: uploadError } = await supabase.storage
+        .from("study-materials")
+        .uploadToSignedUrl(data.path, data.token, selectedImageFile, {
+          contentType: selectedImageFile.type || "image/jpeg",
+          upsert: true,
+        });
+
+      if (uploadError) {
+        throw new Error(uploadError.message);
+      }
+
+      setAttachedImageUrl(data.publicUrl);
+      if (!questionText.trim()) {
+        setQuestionText("Refer to the image above and answer the question.");
+      }
+      setImageStatusMsg(
+        "Image attached to this question! Set the options/answer below and click Add Question."
+      );
+      clearSelectedImage();
+    } catch (err: any) {
+      alert("Image upload error: " + (err?.message || "Failed to upload image"));
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
   const handleAddQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!questionText.trim()) return;
+    if (!questionText.trim() && !attachedImageUrl) {
+      alert("Please enter question text or attach an image.");
+      return;
+    }
 
     if (qType === "mcq") {
       if (options.some((opt) => !opt.trim())) {
@@ -69,13 +321,18 @@ export default function ExamQuestionEditorPage() {
       }
     }
 
+    const finalQuestionText = formatQuestionWithImage(
+      attachedImageUrl,
+      questionText
+    );
+
     try {
       setIsAdding(true);
       const res = await fetch(`/api/admin/exams/${examId}/questions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          questionText,
+          questionText: finalQuestionText,
           type: qType,
           options: qType === "mcq" ? options : null,
           correctAnswer,
@@ -88,6 +345,8 @@ export default function ExamQuestionEditorPage() {
         setQuestionText("");
         setOptions(["", "", "", ""]);
         setCorrectAnswer("");
+        setAttachedImageUrl(null);
+        setImageStatusMsg(null);
         fetchExamAndQuestions();
       } else {
         const err = await res.json();
@@ -117,11 +376,15 @@ export default function ExamQuestionEditorPage() {
   };
 
   if (loading) {
-    return <div className="p-8 text-center text-slate-500">Loading exam questions...</div>;
+    return (
+      <div className="p-8 text-center text-slate-500">
+        Loading exam questions...
+      </div>
+    );
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-8">
+    <div className="max-w-6xl mx-auto space-y-8">
       {/* Top Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center space-x-3">
@@ -166,84 +429,262 @@ export default function ExamQuestionEditorPage() {
           {questions.length === 0 ? (
             <div className="bg-white p-8 rounded-xl border border-slate-200 text-center text-slate-400 text-sm">
               No questions in this exam yet. Use the form on the right to manually add
-              MCQs, pseudocode, or essay questions.
+              questions or upload a question image.
             </div>
           ) : (
-            questions.map((q, idx) => (
-              <div
-                key={q.id}
-                className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm relative group"
-              >
-                <div className="flex items-start justify-between gap-4 mb-3">
-                  <div className="flex items-center space-x-2">
-                    <span className="w-6 h-6 rounded bg-slate-900 text-white text-xs font-bold flex items-center justify-center">
-                      {idx + 1}
-                    </span>
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      Type: {q.type}
-                    </span>
+            questions.map((q, idx) => {
+              const parsed = parseQuestionContent(q.question_text);
+              return (
+                <div
+                  key={q.id}
+                  className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm relative group"
+                >
+                  <div className="flex items-start justify-between gap-4 mb-3">
+                    <div className="flex items-center space-x-2">
+                      <span className="w-6 h-6 rounded bg-slate-900 text-white text-xs font-bold flex items-center justify-center">
+                        {idx + 1}
+                      </span>
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Type: {q.type}
+                      </span>
+                      {parsed.imageUrl && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 bg-purple-100 text-purple-700 rounded">
+                          Image Question
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center space-x-3">
+                      <span className="text-xs font-semibold text-emerald-600">
+                        +{q.marks} / -{q.negative_marks}
+                      </span>
+                      <button
+                        onClick={() => handleDeleteQuestion(q.id)}
+                        className="text-slate-400 hover:text-rose-600 transition"
+                        title="Delete Question"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="flex items-center space-x-3">
-                    <span className="text-xs font-semibold text-emerald-600">
-                      +{q.marks} / -{q.negative_marks}
-                    </span>
-                    <button
-                      onClick={() => handleDeleteQuestion(q.id)}
-                      className="text-slate-400 hover:text-rose-600 transition"
-                      title="Delete Question"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
+                  {parsed.imageUrl && (
+                    <div className="mb-3 rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
+                      <img
+                        src={parsed.imageUrl}
+                        alt={`Question ${idx + 1}`}
+                        className="max-h-64 w-auto mx-auto object-contain"
+                      />
+                    </div>
+                  )}
+
+                  {parsed.text && (
+                    <div className="text-sm text-slate-900 font-medium whitespace-pre-wrap leading-relaxed mb-4">
+                      {parsed.text}
+                    </div>
+                  )}
+
+                  {q.type === "mcq" && q.options_json && (
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      {q.options_json.map((opt, oIdx) => {
+                        const isCorrect =
+                          opt.trim().toLowerCase() ===
+                          q.correct_answer.trim().toLowerCase();
+                        return (
+                          <div
+                            key={oIdx}
+                            className={`p-2 rounded border ${
+                              isCorrect
+                                ? "bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold"
+                                : "bg-slate-50 border-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {opt} {isCorrect && "✓ (Correct)"}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {q.type === "essay" && (
+                    <div className="text-xs bg-amber-50 p-2.5 rounded border border-amber-200 text-amber-900">
+                      <strong>Model / Benchmark Key:</strong> {q.correct_answer}
+                    </div>
+                  )}
                 </div>
-
-                <div className="text-sm text-slate-900 font-medium whitespace-pre-wrap leading-relaxed mb-4">
-                  {q.question_text}
-                </div>
-
-                {q.type === "mcq" && q.options_json && (
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    {q.options_json.map((opt, oIdx) => {
-                      const isCorrect =
-                        opt.trim().toLowerCase() ===
-                        q.correct_answer.trim().toLowerCase();
-                      return (
-                        <div
-                          key={oIdx}
-                          className={`p-2 rounded border ${
-                            isCorrect
-                              ? "bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold"
-                              : "bg-slate-50 border-slate-200 text-slate-700"
-                          }`}
-                        >
-                          {opt} {isCorrect && "✓ (Correct)"}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {q.type === "essay" && (
-                  <div className="text-xs bg-amber-50 p-2.5 rounded border border-amber-200 text-amber-900">
-                    <strong>Model / Benchmark Key:</strong> {q.correct_answer}
-                  </div>
-                )}
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 
-        {/* Add Question Form (5 cols) */}
-        <div className="lg:col-span-5">
+        {/* Add Question Form + Image Assistant (5 cols) */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* Image-to-Question Assistant */}
+          <div className="bg-gradient-to-br from-purple-50 to-blue-50 p-5 rounded-xl border border-purple-200 shadow-sm">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center space-x-1.5">
+                <ImageIcon className="w-4 h-4 text-purple-600" />
+                <span>Image-to-Question Assistant</span>
+              </h3>
+              <span className="text-[10px] font-semibold bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">
+                AI OCR or Direct Image
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 mb-3">
+              Upload a photo or screenshot of a question. Extract text with AI to save
+              typing, or attach the image directly as a question.
+            </p>
+
+            {!imagePreviewUrl ? (
+              <div
+                onClick={() => imageInputRef.current?.click()}
+                className="border-2 border-dashed border-purple-300 hover:border-purple-500 bg-white/80 rounded-lg p-4 text-center cursor-pointer transition"
+              >
+                <UploadCloud className="w-6 h-6 text-purple-500 mx-auto mb-1.5" />
+                <p className="text-xs font-semibold text-slate-700">
+                  Click to upload question image
+                </p>
+                <p className="text-[10px] text-slate-400 mt-0.5">
+                  PNG, JPG, WEBP supported
+                </p>
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => handleImageSelect(e.target.files?.[0] || null)}
+                />
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="relative rounded-lg overflow-hidden border border-purple-200 bg-white">
+                  <img
+                    src={imagePreviewUrl}
+                    alt="Selected question"
+                    className="max-h-44 w-full object-contain bg-slate-50"
+                  />
+                  <button
+                    type="button"
+                    onClick={clearSelectedImage}
+                    className="absolute top-2 right-2 p-1 bg-slate-900/75 text-white rounded-full hover:bg-slate-900"
+                    title="Remove image"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExtractWithAI}
+                    disabled={extractingImage || uploadingImage}
+                    className="py-2 px-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold flex items-center justify-center space-x-1.5 transition shadow-sm"
+                  >
+                    {extractingImage ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {extractingImage ? "Extracting..." : "Extract with AI"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleAttachImageDirectly}
+                    disabled={uploadingImage || extractingImage}
+                    className="py-2 px-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold flex items-center justify-center space-x-1.5 transition shadow-sm"
+                  >
+                    {uploadingImage ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ImageIcon className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {uploadingImage ? "Attaching..." : "Use as Image Q"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {imageStatusMsg && (
+              <div className="mt-3 p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-800 flex items-start space-x-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{imageStatusMsg}</span>
+              </div>
+            )}
+
+            {extractedBatch.length > 0 && (
+              <div className="mt-3 bg-white border border-purple-200 rounded-lg p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800">
+                    Extracted ({extractedBatch.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSaveBatch}
+                    disabled={savingBatch}
+                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded text-[11px] font-bold transition"
+                  >
+                    {savingBatch ? "Adding All..." : "Add All to Exam"}
+                  </button>
+                </div>
+                <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
+                  {extractedBatch.map((item, i) => (
+                    <div
+                      key={i}
+                      className="p-2 bg-slate-50 border border-slate-200 rounded text-[11px] space-y-1"
+                    >
+                      <p className="font-semibold text-slate-800 line-clamp-2">
+                        {i + 1}. {item.question_text}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => loadQuestionIntoForm(item)}
+                        className="text-blue-600 hover:underline font-semibold text-[10px]"
+                      >
+                        Load into manual form
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Manual Question Form */}
           <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm sticky top-24">
             <h3 className="text-sm font-bold text-slate-900 mb-1 flex items-center space-x-2">
               <Plus className="w-4 h-4 text-blue-600" />
               <span>Add Question</span>
             </h3>
             <p className="text-xs text-slate-500 mb-4">
-              Write rich pseudocode, multiple options, or essay questions.
+              Write rich pseudocode, multiple options, essay, or image-based questions.
             </p>
+
+            {attachedImageUrl && (
+              <div className="mb-4 p-2.5 bg-blue-50 border border-blue-200 rounded-lg">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[11px] font-bold text-blue-800">
+                    Attached Question Image
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAttachedImageUrl(null)}
+                    className="text-[11px] text-rose-600 hover:underline font-semibold"
+                  >
+                    Remove
+                  </button>
+                </div>
+                <img
+                  src={attachedImageUrl}
+                  alt="Attached question"
+                  className="max-h-36 w-full object-contain rounded bg-white border border-blue-100"
+                />
+              </div>
+            )}
 
             <form onSubmit={handleAddQuestion} className="space-y-4">
               <div>
@@ -278,12 +719,16 @@ export default function ExamQuestionEditorPage() {
 
               <div>
                 <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
-                  Question Text & Pseudocode
+                  Question Text & Pseudocode {attachedImageUrl ? "(Optional Caption)" : ""}
                 </label>
                 <textarea
-                  rows={5}
-                  required
-                  placeholder="Enter problem statement or paste code snippet..."
+                  rows={4}
+                  required={!attachedImageUrl}
+                  placeholder={
+                    attachedImageUrl
+                      ? "Optional instructions or caption for the attached image..."
+                      : "Enter problem statement or paste code snippet..."
+                  }
                   value={questionText}
                   onChange={(e) => setQuestionText(e.target.value)}
                   className="w-full p-3 border border-slate-300 rounded-lg text-xs font-mono focus:ring-2 focus:ring-blue-500 outline-none leading-relaxed"
@@ -292,9 +737,18 @@ export default function ExamQuestionEditorPage() {
 
               {qType === "mcq" && (
                 <div className="space-y-2">
-                  <label className="block text-[11px] font-bold uppercase text-slate-600">
-                    4 Options
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-[11px] font-bold uppercase text-slate-600">
+                      4 Options
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setOptions(["Option A", "Option B", "Option C", "Option D"])}
+                      className="text-[10px] font-semibold text-blue-600 hover:underline"
+                    >
+                      Quick-fill A / B / C / D
+                    </button>
+                  </div>
                   {options.map((opt, i) => (
                     <input
                       key={i}

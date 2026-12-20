@@ -97,3 +97,65 @@ ${textContent}
     throw new Error("Invalid question format received from AI model");
   }
 }
+
+export async function extractQuestionsFromImage(
+  base64Data: string,
+  mimeType: string = "image/jpeg"
+): Promise<GeneratedQuestionItem[]> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey.includes("Dummy") || apiKey === "") {
+    throw new Error(
+      "GEMINI_API_KEY is not configured. Add it in your environment variables to enable AI image question extraction."
+    );
+  }
+
+  const genAI = new GoogleGenerativeAI(apiKey);
+  const model = genAI.getGenerativeModel({
+    model: "gemini-1.5-flash",
+    generationConfig: {
+      responseMimeType: "application/json",
+      temperature: 0.1,
+    },
+  });
+
+  const prompt = `
+You are an expert OCR and exam question parser.
+Carefully read ALL questions visible in the provided image (textbook page, question paper, screenshot, or handwritten/printed sheet).
+
+REQUIREMENTS:
+1. Extract every complete question you can read from the image accurately, preserving any code snippets, math expressions, or formatting.
+2. If a question has multiple-choice options (e.g. A, B, C, D or 1, 2, 3, 4), set "type": "mcq" and put the clean option texts (without "A)", "B)" prefixes unless needed) in "options" (4 items). If there are fewer or more, normalize or use "essay" if it's open-ended.
+3. For MCQs, set "correct_answer" to the exact option string if the answer key/tick/highlight is visible, or infer the mathematically/technically correct option from the 4 options.
+4. For open-ended / descriptive / coding questions without options, set "type": "essay", "options": [], and provide a concise model answer in "correct_answer".
+5. Output STRICT JSON as an array of objects matching this schema:
+[
+  {
+    "question_text": "string",
+    "type": "mcq" | "essay",
+    "options": ["Option 1", "Option 2", "Option 3", "Option 4"],
+    "correct_answer": "exact option string or model answer",
+    "explanation": "brief explanation"
+  }
+]
+`;
+
+  const result = await model.generateContent([
+    prompt,
+    {
+      inlineData: {
+        data: base64Data,
+        mimeType,
+      },
+    },
+  ]);
+
+  const textResponse = result.response.text();
+  try {
+    const cleaned = textResponse.replace(/```json\n?|\n?```/g, "").trim();
+    const parsed = JSON.parse(cleaned);
+    return Array.isArray(parsed) ? (parsed as GeneratedQuestionItem[]) : [];
+  } catch (err) {
+    console.error("Failed to parse Gemini Vision JSON output:", textResponse, err);
+    throw new Error("Could not parse extracted questions from the image.");
+  }
+}

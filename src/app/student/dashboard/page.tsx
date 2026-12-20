@@ -70,7 +70,9 @@ export default async function StudentDashboard() {
     }
 
     if (!materialsRes.error && materialsRes.data) {
-      studyMaterials = materialsRes.data.map((file) => {
+      studyMaterials = materialsRes.data
+        .filter((file) => file.id !== null && file.metadata !== null)
+        .map((file) => {
         const { data } = supabase.storage
           .from("study-materials")
           .getPublicUrl(file.name);

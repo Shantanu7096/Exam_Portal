@@ -16,7 +16,9 @@ export async function GET() {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    const materials = (files || []).map((file) => {
+    const materials = (files || [])
+      .filter((file) => file.id !== null && file.metadata !== null)
+      .map((file) => {
       const { data } = supabase.storage
         .from("study-materials")
         .getPublicUrl(file.name);
@@ -58,8 +60,66 @@ export async function GET() {
   }
 }
 
+const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+
 export async function POST(req: NextRequest) {
   try {
+    const contentTypeHeader = req.headers.get("content-type") || "";
+    const supabase = createAdminClient();
+
+    // Direct-to-storage signed upload URL flow (bypasses Vercel's 4.5 MB body limit)
+    if (contentTypeHeader.includes("application/json")) {
+      const body = await req.json();
+      const fileName = body?.fileName as string | undefined;
+      const fileSize = body?.fileSize as number | undefined;
+      const category = (body?.category as string) || "Reference Notes";
+      const folder = body?.folder === "question-images" ? "question-images" : "";
+
+      if (!fileName) {
+        return NextResponse.json({ error: "File name is required" }, { status: 400 });
+      }
+
+      if (typeof fileSize === "number" && fileSize > MAX_FILE_SIZE_BYTES) {
+        return NextResponse.json(
+          { error: "File exceeds the 50 MB maximum size limit." },
+          { status: 400 }
+        );
+      }
+
+      const timestamp = Date.now();
+      const cleanFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const storagePath = folder
+        ? `${folder}/${timestamp}_${cleanFileName}`
+        : `${timestamp}_${cleanFileName}`;
+
+      const { data, error } = await supabase.storage
+        .from("study-materials")
+        .createSignedUploadUrl(storagePath);
+
+      if (error || !data) {
+        console.error("Signed upload URL error:", error);
+        return NextResponse.json(
+          { error: error?.message || "Failed to initialize direct upload" },
+          { status: 500 }
+        );
+      }
+
+      const { data: publicUrlData } = supabase.storage
+        .from("study-materials")
+        .getPublicUrl(storagePath);
+
+      return NextResponse.json({
+        success: true,
+        signedUrl: data.signedUrl,
+        token: data.token,
+        path: data.path,
+        storagePath,
+        publicUrl: publicUrlData.publicUrl,
+        category,
+      });
+    }
+
+    // Legacy multipart/form-data flow for small files
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
     const category = (formData.get("category") as string) || "Reference Notes";
@@ -68,7 +128,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
 
-    const supabase = createAdminClient();
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      return NextResponse.json(
+        { error: "File exceeds the 50 MB maximum size limit." },
+        { status: 400 }
+      );
+    }
 
     // Sanitize filename
     const timestamp = Date.now();
