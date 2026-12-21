@@ -17,6 +17,7 @@ import {
   Medal,
 } from "lucide-react";
 import { createAdminClient } from "@/lib/supabase/admin";
+import MaterialCardsGrid from "@/components/student/MaterialCardsGrid";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -471,39 +472,7 @@ export default async function StudentDashboard() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {syllabusDocs.map((doc, idx) => (
-              <div
-                key={idx}
-                className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/30 flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">
-                      Syllabus PDF
-                    </span>
-                    <span className="text-[11px] text-slate-400 font-mono">
-                      {doc.size}
-                    </span>
-                  </div>
-                  <h4 className="font-semibold text-slate-800 text-sm line-clamp-2">
-                    {doc.name}
-                  </h4>
-                </div>
-                <div className="pt-3 mt-3 border-t border-emerald-200/60 flex items-center justify-end">
-                  <a
-                    href={doc.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center space-x-1 text-xs font-bold text-emerald-700 hover:underline"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>View / Download PDF</span>
-                  </a>
-                </div>
-              </div>
-            ))}
-          </div>
+          <MaterialCardsGrid docs={syllabusDocs} variant="syllabus" />
         )}
       </section>
 
@@ -539,49 +508,7 @@ export default async function StudentDashboard() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {resourceDocs.map((doc, idx) => (
-              <div
-                key={idx}
-                className="p-4 rounded-xl border border-slate-200 hover:border-blue-300 hover:shadow-sm transition bg-slate-50/50 flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-blue-100 text-blue-700">
-                      {doc.category}
-                    </span>
-                    <span className="text-[11px] text-slate-400 font-mono">
-                      {doc.size}
-                    </span>
-                  </div>
-                  <h4 className="font-semibold text-slate-800 text-sm line-clamp-2 leading-snug">
-                    {doc.name}
-                  </h4>
-                </div>
-
-                <div className="pt-3 mt-3 border-t border-slate-200/60 flex items-center justify-between">
-                  <span className="text-[11px] text-slate-400">
-                    {doc.createdAt
-                      ? new Date(doc.createdAt).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                        })
-                      : "Shared"}
-                  </span>
-                  <a
-                    href={doc.url}
-                    download
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center space-x-1 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download</span>
-                  </a>
-                </div>
-              </div>
-            ))}
-          </div>
+          <MaterialCardsGrid docs={resourceDocs} variant="material" />
         )}
       </section>
 
