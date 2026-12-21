@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
 import {
   Sparkles,
   FileText,
@@ -41,6 +42,8 @@ function NewExamPageContent() {
   // Uploaded Document State
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [uploadedFileSize, setUploadedFileSize] = useState<string | null>(null);
+  const [uploadedBinaryFile, setUploadedBinaryFile] = useState<File | null>(null);
+  const [selectedLibraryPath, setSelectedLibraryPath] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Available Study Materials from Library
@@ -82,6 +85,7 @@ function NewExamPageContent() {
 
     setUploadedFileName(file.name);
     setUploadedFileSize((file.size / 1024).toFixed(1) + " KB");
+    setSelectedLibraryPath(null);
 
     // Auto set test title from file name if blank
     if (!aiExamTitle) {
@@ -89,6 +93,22 @@ function NewExamPageContent() {
       setAiExamTitle(cleanName.charAt(0).toUpperCase() + cleanName.slice(1) + " Practice Test");
     }
 
+    const lower = file.name.toLowerCase();
+    const isPdfOrImage =
+      file.type === "application/pdf" ||
+      file.type.startsWith("image/") ||
+      lower.endsWith(".pdf") ||
+      lower.endsWith(".png") ||
+      lower.endsWith(".jpg") ||
+      lower.endsWith(".jpeg") ||
+      lower.endsWith(".webp");
+
+    if (isPdfOrImage) {
+      setUploadedBinaryFile(file);
+      return;
+    }
+
+    setUploadedBinaryFile(null);
     const reader = new FileReader();
     reader.onload = (e) => {
       const text = e.target?.result as string;
@@ -110,6 +130,8 @@ function NewExamPageContent() {
   const clearUploadedFile = () => {
     setUploadedFileName(null);
     setUploadedFileSize(null);
+    setUploadedBinaryFile(null);
+    setSelectedLibraryPath(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
@@ -134,8 +156,8 @@ Bitwise AND (a & b) results in 0001 (decimal 1). Bitwise OR (a | b) results in 0
 
   const handleGenerateAI = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!aiTextContent.trim()) {
-      alert("Please upload a reference book/notes file or paste study material text.");
+    if (!aiTextContent.trim() && !uploadedBinaryFile && !selectedLibraryPath) {
+      alert("Please upload a PDF/Image/Notes file or paste study material text.");
       return;
     }
 
@@ -148,6 +170,41 @@ Bitwise AND (a & b) results in 0001 (decimal 1). Bitwise OR (a | b) results in 0
       setIsGenerating(true);
       setAiResult(null);
 
+      let storagePathToUse: string | null = selectedLibraryPath;
+      let mimeTypeToUse: string | null = null;
+
+      if (uploadedBinaryFile) {
+        const signRes = await fetch("/api/admin/materials", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileName: uploadedBinaryFile.name,
+            fileSize: uploadedBinaryFile.size,
+            folder: "temp-extract",
+          }),
+        });
+        const signData = await signRes.json();
+        if (!signRes.ok || !signData.path || !signData.token) {
+          throw new Error(signData.error || "Failed to upload document for AI extraction.");
+        }
+
+        const supabase = createClient();
+        const { error: uploadErr } = await supabase.storage
+          .from("study-materials")
+          .uploadToSignedUrl(signData.path, signData.token, uploadedBinaryFile, {
+            contentType: uploadedBinaryFile.type || "application/pdf",
+            upsert: true,
+          });
+        if (uploadErr) throw new Error(uploadErr.message);
+
+        storagePathToUse = signData.path;
+        mimeTypeToUse =
+          uploadedBinaryFile.type ||
+          (uploadedBinaryFile.name.toLowerCase().endsWith(".pdf")
+            ? "application/pdf"
+            : "image/jpeg");
+      }
+
       const res = await fetch("/api/generate-questions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -155,7 +212,9 @@ Bitwise AND (a & b) results in 0001 (decimal 1). Bitwise OR (a | b) results in 0
           examTitle: aiExamTitle || "AI Practice Test",
           duration: aiDuration,
           questionCount: aiQuestionCount,
-          textContent: aiTextContent,
+          textContent: storagePathToUse ? "" : aiTextContent,
+          storagePath: storagePathToUse,
+          mimeType: mimeTypeToUse,
           isScheduled,
           startTime: isScheduled ? new Date(scheduleStartTime).toISOString() : null,
           endTime: isScheduled ? new Date(scheduleEndTime).toISOString() : null,
@@ -376,8 +435,10 @@ Bitwise AND (a & b) results in 0001 (decimal 1). Bitwise OR (a | b) results in 0
                     type="button"
                     onClick={() => {
                       setUploadedFileName(mat.name);
+                      setUploadedFileSize(mat.size || "Library File");
+                      setUploadedBinaryFile(null);
+                      setSelectedLibraryPath(mat.name);
                       setAiExamTitle(`${mat.name.replace(/\.[^/.]+$/, "")} Assessment`);
-                      loadSampleText();
                     }}
                     className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-white border border-purple-300 hover:border-purple-600 rounded-lg text-xs font-medium text-purple-800 transition shadow-sm"
                   >
@@ -457,11 +518,12 @@ Bitwise AND (a & b) results in 0001 (decimal 1). Bitwise OR (a | b) results in 0
                     Click to browse or drag and drop reference book / notes
                   </p>
                   <p className="text-xs text-slate-400 mt-1">
-                    Supports .txt, .md, .doc, syllabus sheets, and code files
+                    Supports .pdf, images (.png, .jpg), .txt, .md, and syllabus sheets
                   </p>
                   <input
                     ref={fileInputRef}
                     type="file"
+                    accept=".pdf,image/*,.txt,.md,.csv"
                     className="hidden"
                     onChange={(e) => {
                       if (e.target.files && e.target.files.length > 0) {
@@ -484,8 +546,12 @@ Bitwise AND (a & b) results in 0001 (decimal 1). Bitwise OR (a | b) results in 0
               </div>
               <textarea
                 rows={6}
-                required
-                placeholder="Paste reference text or syllabus notes directly here..."
+                required={!uploadedBinaryFile && !selectedLibraryPath}
+                placeholder={
+                  uploadedBinaryFile || selectedLibraryPath
+                    ? "Optional extra instructions (your attached PDF/Image will be parsed automatically, including answer keys at the end)..."
+                    : "Paste reference text or syllabus notes directly here..."
+                }
                 value={aiTextContent}
                 onChange={(e) => setAiTextContent(e.target.value)}
                 className="w-full p-3.5 border border-slate-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-purple-500 outline-none leading-relaxed"

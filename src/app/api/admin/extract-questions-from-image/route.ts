@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { extractQuestionsFromImage } from "@/lib/gemini";
+import { extractQuestionsFromDocument } from "@/lib/gemini";
 import { requireAdmin } from "@/lib/auth-guard";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function POST(req: NextRequest) {
   const { errorResponse } = await requireAdmin();
@@ -8,28 +9,55 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { imageBase64, mimeType } = body || {};
+    const { imageBase64, mimeType, storagePath } = body || {};
 
-    if (!imageBase64 || typeof imageBase64 !== "string") {
+    let base64Payload = "";
+    let detectedMimeType = mimeType || "image/jpeg";
+
+    if (storagePath && typeof storagePath === "string") {
+      const supabase = createAdminClient();
+      const { data: blobData, error: dlError } = await supabase.storage
+        .from("study-materials")
+        .download(storagePath);
+
+      if (dlError || !blobData) {
+        return NextResponse.json(
+          { error: dlError?.message || "Failed to load uploaded file from storage." },
+          { status: 400 }
+        );
+      }
+
+      const arrayBuf = await blobData.arrayBuffer();
+      base64Payload = Buffer.from(arrayBuf).toString("base64");
+      if (!mimeType) {
+        detectedMimeType = storagePath.toLowerCase().endsWith(".pdf")
+          ? "application/pdf"
+          : blobData.type || "image/jpeg";
+      }
+
+      // Clean up temporary extraction files
+      if (storagePath.startsWith("temp-extract/")) {
+        supabase.storage.from("study-materials").remove([storagePath]).catch(() => {});
+      }
+    } else if (imageBase64 && typeof imageBase64 === "string") {
+      base64Payload = imageBase64.includes(",")
+        ? imageBase64.split(",")[1]
+        : imageBase64;
+    } else {
       return NextResponse.json(
-        { error: "Image data (base64) is required." },
+        { error: "Image data or storagePath is required." },
         { status: 400 }
       );
     }
 
-    // Strip data URL prefix if present
-    const cleanedBase64 = imageBase64.includes(",")
-      ? imageBase64.split(",")[1]
-      : imageBase64;
-
-    const questions = await extractQuestionsFromImage(
-      cleanedBase64,
-      mimeType || "image/jpeg"
+    const questions = await extractQuestionsFromDocument(
+      base64Payload,
+      detectedMimeType
     );
 
     if (!questions || questions.length === 0) {
       return NextResponse.json(
-        { error: "No readable questions were found in the image." },
+        { error: "No readable questions were found in the uploaded file." },
         { status: 422 }
       );
     }
@@ -39,9 +67,9 @@ export async function POST(req: NextRequest) {
       questions,
     });
   } catch (err: any) {
-    console.error("Extract questions from image error:", err);
+    console.error("Extract questions from document error:", err);
     return NextResponse.json(
-      { error: err.message || "Failed to extract questions from image" },
+      { error: err.message || "Failed to extract questions from file" },
       { status: 500 }
     );
   }

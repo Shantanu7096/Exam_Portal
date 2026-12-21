@@ -155,6 +155,7 @@ export default function StudentExamResultsPage() {
           const userAns = q.userResponse?.selected_answer;
           const isCorrect = q.isCorrect;
           const isUnattempted = !userAns;
+          const parsed = parseQuestionContent(q.question_text);
 
           return (
             <div
@@ -196,27 +197,20 @@ export default function StudentExamResultsPage() {
                 </div>
               </div>
 
-              {(() => {
-                const parsed = parseQuestionContent(q.question_text);
-                return (
-                  <>
-                    {parsed.imageUrl && (
-                      <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-2 flex justify-center">
-                        <img
-                          src={parsed.imageUrl}
-                          alt={`Question ${idx + 1}`}
-                          className="max-h-72 w-auto object-contain rounded"
-                        />
-                      </div>
-                    )}
-                    {parsed.text && (
-                      <div className="text-sm font-medium text-slate-900 whitespace-pre-wrap leading-relaxed mb-4">
-                        {parsed.text}
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
+              {parsed.imageUrl && (
+                <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-2 flex justify-center">
+                  <img
+                    src={parsed.imageUrl}
+                    alt={`Question ${idx + 1}`}
+                    className="max-h-72 w-auto object-contain rounded"
+                  />
+                </div>
+              )}
+              {parsed.text && (
+                <div className="text-sm font-medium text-slate-900 whitespace-pre-wrap leading-relaxed mb-4">
+                  {parsed.text}
+                </div>
+              )}
 
               {/* MCQ Options Display */}
               {q.type === "mcq" && q.options_json && (
@@ -267,6 +261,18 @@ export default function StudentExamResultsPage() {
                     <span className="font-bold block mb-1">Model Evaluation Benchmark:</span>
                     <p>{q.correct_answer}</p>
                   </div>
+                </div>
+              )}
+
+              {/* Step-by-Step Solution & Explanation */}
+              {parsed.explanation && (
+                <div className="mt-3 p-3.5 bg-indigo-50/80 border border-indigo-200 rounded-lg text-xs text-indigo-950">
+                  <span className="font-bold text-indigo-800 block mb-1 uppercase tracking-wider text-[10px]">
+                    Solution &amp; Explanation
+                  </span>
+                  <p className="whitespace-pre-wrap leading-relaxed">
+                    {parsed.explanation}
+                  </p>
                 </div>
               )}
             </div>

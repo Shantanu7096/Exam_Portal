@@ -78,6 +78,7 @@ export default function ExamQuestionEditorPage() {
   const [questionText, setQuestionText] = useState("");
   const [options, setOptions] = useState(["", "", "", ""]);
   const [correctAnswer, setCorrectAnswer] = useState("");
+  const [explanation, setExplanation] = useState("");
   const [marks, setMarks] = useState(1);
   const [negativeMarks, setNegativeMarks] = useState(0.25);
   const [isAdding, setIsAdding] = useState(false);
@@ -119,15 +120,23 @@ export default function ExamQuestionEditorPage() {
     };
   }, [imagePreviewUrl]);
 
+  const isPdfFile = (file: File | null) =>
+    Boolean(
+      file &&
+        (file.type === "application/pdf" ||
+          file.name.toLowerCase().endsWith(".pdf"))
+    );
+
   const handleImageSelect = (file: File | null) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      alert("Please select a valid image file (PNG, JPG, WEBP).");
+    const isPdf = isPdfFile(file);
+    if (!file.type.startsWith("image/") && !isPdf) {
+      alert("Please select a valid image (PNG, JPG, WEBP) or PDF file.");
       return;
     }
     if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
     setSelectedImageFile(file);
-    setImagePreviewUrl(URL.createObjectURL(file));
+    setImagePreviewUrl(isPdf ? "PDF_SELECTED" : URL.createObjectURL(file));
     setImageStatusMsg(null);
     setExtractedBatch([]);
   };
@@ -156,6 +165,7 @@ export default function ExamQuestionEditorPage() {
       setOptions(["", "", "", ""]);
     }
     setCorrectAnswer(q.correct_answer || "");
+    setExplanation(q.explanation || "");
     setAttachedImageUrl(null);
   };
 
@@ -164,12 +174,45 @@ export default function ExamQuestionEditorPage() {
     try {
       setExtractingImage(true);
       setImageStatusMsg(null);
-      const { base64, mimeType } = await compressImageToBase64(selectedImageFile);
+
+      let payload: any = {};
+
+      if (isPdfFile(selectedImageFile)) {
+        const signRes = await fetch("/api/admin/materials", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileName: selectedImageFile.name,
+            fileSize: selectedImageFile.size,
+            folder: "temp-extract",
+          }),
+        });
+        const signData = await signRes.json();
+        if (!signRes.ok || !signData.path || !signData.token) {
+          throw new Error(signData.error || "Failed to initialize PDF upload.");
+        }
+        const supabase = createClient();
+        const { error: upErr } = await supabase.storage
+          .from("study-materials")
+          .uploadToSignedUrl(signData.path, signData.token, selectedImageFile, {
+            contentType: "application/pdf",
+            upsert: true,
+          });
+        if (upErr) throw new Error(upErr.message);
+
+        payload = {
+          storagePath: signData.path,
+          mimeType: "application/pdf",
+        };
+      } else {
+        const { base64, mimeType } = await compressImageToBase64(selectedImageFile);
+        payload = { imageBase64: base64, mimeType };
+      }
 
       const res = await fetch("/api/admin/extract-questions-from-image", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageBase64: base64, mimeType }),
+        body: JSON.stringify(payload),
       });
 
       const rawText = await res.text();
@@ -224,7 +267,11 @@ export default function ExamQuestionEditorPage() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            questionText: q.question_text,
+            questionText: formatQuestionWithImage(
+              null,
+              q.question_text,
+              q.explanation || null
+            ),
             type,
             options: opts,
             correctAnswer: q.correct_answer || (opts ? opts[0] : "Model Answer"),
@@ -323,7 +370,8 @@ export default function ExamQuestionEditorPage() {
 
     const finalQuestionText = formatQuestionWithImage(
       attachedImageUrl,
-      questionText
+      questionText,
+      explanation
     );
 
     try {
@@ -345,6 +393,7 @@ export default function ExamQuestionEditorPage() {
         setQuestionText("");
         setOptions(["", "", "", ""]);
         setCorrectAnswer("");
+        setExplanation("");
         setAttachedImageUrl(null);
         setImageStatusMsg(null);
         fetchExamAndQuestions();
@@ -511,6 +560,12 @@ export default function ExamQuestionEditorPage() {
                       <strong>Model / Benchmark Key:</strong> {q.correct_answer}
                     </div>
                   )}
+
+                  {parsed.explanation && (
+                    <div className="mt-2.5 text-xs bg-indigo-50 p-2.5 rounded border border-indigo-200 text-indigo-900">
+                      <strong>Post-Test Explanation:</strong> {parsed.explanation}
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -524,15 +579,15 @@ export default function ExamQuestionEditorPage() {
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center space-x-1.5">
                 <ImageIcon className="w-4 h-4 text-purple-600" />
-                <span>Image-to-Question Assistant</span>
+                <span>Image / PDF Question Assistant</span>
               </h3>
               <span className="text-[10px] font-semibold bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">
                 AI OCR or Direct Image
               </span>
             </div>
             <p className="text-xs text-slate-600 mb-3">
-              Upload a photo or screenshot of a question. Extract text with AI to save
-              typing, or attach the image directly as a question.
+              Upload a question image or PDF (even with answers at the end). Extract
+              questions &amp; solutions with AI, or attach an image directly as a question.
             </p>
 
             {!imagePreviewUrl ? (
@@ -542,15 +597,15 @@ export default function ExamQuestionEditorPage() {
               >
                 <UploadCloud className="w-6 h-6 text-purple-500 mx-auto mb-1.5" />
                 <p className="text-xs font-semibold text-slate-700">
-                  Click to upload question image
+                  Click to upload question Image or PDF
                 </p>
                 <p className="text-[10px] text-slate-400 mt-0.5">
-                  PNG, JPG, WEBP supported
+                  PNG, JPG, WEBP, or PDF supported
                 </p>
                 <input
                   ref={imageInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,application/pdf,.pdf"
                   className="hidden"
                   onChange={(e) => handleImageSelect(e.target.files?.[0] || null)}
                 />
@@ -558,22 +613,33 @@ export default function ExamQuestionEditorPage() {
             ) : (
               <div className="space-y-3">
                 <div className="relative rounded-lg overflow-hidden border border-purple-200 bg-white">
-                  <img
-                    src={imagePreviewUrl}
-                    alt="Selected question"
-                    className="max-h-44 w-full object-contain bg-slate-50"
-                  />
+                  {imagePreviewUrl === "PDF_SELECTED" ? (
+                    <div className="p-4 text-center bg-purple-50/50">
+                      <p className="text-xs font-bold text-slate-800 truncate">
+                        {selectedImageFile?.name}
+                      </p>
+                      <p className="text-[10px] text-purple-700 mt-0.5">
+                        PDF ready for AI question &amp; answer extraction
+                      </p>
+                    </div>
+                  ) : (
+                    <img
+                      src={imagePreviewUrl}
+                      alt="Selected question"
+                      className="max-h-44 w-full object-contain bg-slate-50"
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={clearSelectedImage}
                     className="absolute top-2 right-2 p-1 bg-slate-900/75 text-white rounded-full hover:bg-slate-900"
-                    title="Remove image"
+                    title="Remove file"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className={`grid gap-2 ${imagePreviewUrl === "PDF_SELECTED" ? "grid-cols-1" : "grid-cols-2"}`}>
                   <button
                     type="button"
                     onClick={handleExtractWithAI}
@@ -590,21 +656,23 @@ export default function ExamQuestionEditorPage() {
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={handleAttachImageDirectly}
-                    disabled={uploadingImage || extractingImage}
-                    className="py-2 px-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold flex items-center justify-center space-x-1.5 transition shadow-sm"
-                  >
-                    {uploadingImage ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <ImageIcon className="w-3.5 h-3.5" />
-                    )}
-                    <span>
-                      {uploadingImage ? "Attaching..." : "Use as Image Q"}
-                    </span>
-                  </button>
+                  {imagePreviewUrl !== "PDF_SELECTED" && (
+                    <button
+                      type="button"
+                      onClick={handleAttachImageDirectly}
+                      disabled={uploadingImage || extractingImage}
+                      className="py-2 px-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold flex items-center justify-center space-x-1.5 transition shadow-sm"
+                    >
+                      {uploadingImage ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ImageIcon className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {uploadingImage ? "Attaching..." : "Use as Image Q"}
+                      </span>
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -784,6 +852,19 @@ export default function ExamQuestionEditorPage() {
                   value={correctAnswer}
                   onChange={(e) => setCorrectAnswer(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded text-xs focus:ring-2 focus:ring-blue-500 outline-none font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                  Answer Explanation / Solution (Shown to students after test)
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Optional step-by-step solution or explanation..."
+                  value={explanation}
+                  onChange={(e) => setExplanation(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded text-xs focus:ring-2 focus:ring-blue-500 outline-none leading-relaxed"
                 />
               </div>
 

@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateQuestionsFromText } from "@/lib/gemini";
+import {
+  generateQuestionsFromText,
+  extractQuestionsFromDocument,
+  GeneratedQuestionItem,
+} from "@/lib/gemini";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth-guard";
+import { formatQuestionWithImage } from "@/lib/question-format";
 
 export async function POST(req: NextRequest) {
   const { errorResponse } = await requireAdmin();
@@ -12,6 +17,8 @@ export async function POST(req: NextRequest) {
     const {
       examId,
       textContent,
+      storagePath,
+      mimeType,
       examTitle,
       duration = 30,
       questionCount = 5,
@@ -21,14 +28,69 @@ export async function POST(req: NextRequest) {
       endTime = null,
     } = body;
 
-    if (!textContent || textContent.trim().length < 20) {
+    const hasText = Boolean(textContent && textContent.trim().length >= 20);
+    const hasFile = Boolean(storagePath && typeof storagePath === "string");
+
+    if (!hasText && !hasFile) {
       return NextResponse.json(
-        { error: "Study material text content is required (minimum 20 characters)" },
+        {
+          error:
+            "Study material text (min 20 chars) or a PDF/Image document is required.",
+        },
         { status: 400 }
       );
     }
 
     const supabase = createAdminClient();
+    let generated: GeneratedQuestionItem[] = [];
+
+    if (hasFile) {
+      const { data: blobData, error: dlError } = await supabase.storage
+        .from("study-materials")
+        .download(storagePath);
+
+      if (dlError || !blobData) {
+        return NextResponse.json(
+          {
+            error:
+              dlError?.message ||
+              "Failed to download uploaded study file from storage.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const arrayBuf = await blobData.arrayBuffer();
+      const base64Data = Buffer.from(arrayBuf).toString("base64");
+      const resolvedMime =
+        mimeType ||
+        (storagePath.toLowerCase().endsWith(".pdf")
+          ? "application/pdf"
+          : blobData.type || "application/pdf");
+
+      generated = await extractQuestionsFromDocument(
+        base64Data,
+        resolvedMime,
+        Number(questionCount)
+      );
+
+      if (storagePath.startsWith("temp-extract/")) {
+        supabase.storage.from("study-materials").remove([storagePath]).catch(() => {});
+      }
+    } else {
+      generated = await generateQuestionsFromText(
+        textContent,
+        Number(questionCount)
+      );
+    }
+
+    if (!generated || generated.length === 0) {
+      return NextResponse.json(
+        { error: "No questions could be extracted from the provided material." },
+        { status: 422 }
+      );
+    }
+
     let targetExamId = examId;
 
     // If no examId provided, create a practice exam automatically
@@ -43,10 +105,11 @@ export async function POST(req: NextRequest) {
       const { data: newExam, error: examError } = await supabase
         .from("exams")
         .insert({
-          title: examTitle || `AI Practice Test - ${new Date().toLocaleDateString()}`,
+          title:
+            examTitle || `AI Practice Test - ${new Date().toLocaleDateString()}`,
           description: encodedDescription,
           duration: Number(duration),
-          total_questions: Number(questionCount),
+          total_questions: generated.length,
           is_active: true,
           type: "practice",
         })
@@ -61,21 +124,15 @@ export async function POST(req: NextRequest) {
       targetExamId = newExam.id;
     }
 
-    // Call Gemini API to extract MCQs and pseudocode questions
-    const generated = await generateQuestionsFromText(textContent, Number(questionCount));
-
-    if (!generated || generated.length === 0) {
-      return NextResponse.json(
-        { error: "No questions could be extracted from the provided text" },
-        { status: 422 }
-      );
-    }
-
-    // Prepare rows for bulk insert into Supabase 'questions' table
+    // Prepare rows for bulk insert into Supabase 'questions' table, preserving explanation
     const rowsToInsert = generated.map((q, idx) => ({
       exam_id: targetExamId,
       question_order: idx + 1,
-      question_text: q.question_text,
+      question_text: formatQuestionWithImage(
+        null,
+        q.question_text,
+        q.explanation || null
+      ),
       options_json: q.type === "mcq" ? q.options : null,
       correct_answer: q.correct_answer,
       type: q.type,
@@ -102,13 +159,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       examId: targetExamId,
-      count: insertedQuestions?.length || 0,
-      questions: insertedQuestions,
+      questionsCount: insertedQuestions?.length || rowsToInsert.length,
     });
-  } catch (error: any) {
-    console.error("API /api/generate-questions caught error:", error);
+  } catch (err: any) {
+    console.error("AI generation route error:", err);
     return NextResponse.json(
-      { error: error?.message || "Internal server error" },
+      { error: err.message || "Failed to generate questions" },
       { status: 500 }
     );
   }

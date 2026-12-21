@@ -64,22 +64,23 @@ export async function generateQuestionsFromText(
   });
 
   const prompt = `
-You are an expert technical question curator for top-tier campus recruitment drives (TCS NQT, Infosys DSE, Cognizant, Wipro).
-Generate ${questionCount} high quality questions based on the text provided below.
+You are an expert technical and aptitude question curator for placement assessments and competitive exams.
+Generate ${questionCount} high-quality questions based strictly on the study material provided below.
 
-REQUIREMENTS:
-1. Mix of Pseudocode / Logic Tracing questions (with clear indentation), Core Technical Aptitude, and 1 Essay / Code implementation question.
-2. For MCQs (type: "mcq"), provide EXACTLY 4 options in an array.
-3. For Essay / Code questions (type: "essay"), provide an empty options array [].
-4. Set "correct_answer" to the exact string matching one of the options (for MCQ) or key model answer (for essay).
-5. Output STRICT JSON as an array of objects matching this schema:
+CRITICAL REQUIREMENTS:
+1. CHECK FOR ANSWER KEYS AT THE END: If the study material already contains questions with an Answer Key, Answers, or Solutions section (often at the end or last pages of the document), you MUST extract those questions and match each question to its EXACT answer and explanation from that answer key. Do NOT contradict a provided answer key.
+2. If the material is prose/notes without pre-written questions, create a balanced mix of conceptual, numerical/aptitude, pseudocode/logic, and 1 descriptive/coding question.
+3. For MCQs (type: "mcq"), provide EXACTLY 4 options in an array (no "A)" prefixes unless part of the value) and set "correct_answer" to the EXACT matching string from "options".
+4. For Essay / Code questions (type: "essay"), provide an empty options array [] and set "correct_answer" to the key model answer.
+5. ALWAYS include a clear, step-by-step "explanation" for EVERY question so students can understand the solution after completing the test.
+6. Output STRICT JSON as an array of objects matching this schema:
 [
   {
     "question_text": "string (can contain code snippets with newlines)",
     "type": "mcq" | "essay",
-    "options": ["Option A", "Option B", "Option C", "Option D"],
+    "options": ["Option 1", "Option 2", "Option 3", "Option 4"],
     "correct_answer": "exact option string or model answer",
-    "explanation": "concise explanation"
+    "explanation": "clear step-by-step solution/explanation"
   }
 ]
 
@@ -98,14 +99,15 @@ ${textContent}
   }
 }
 
-export async function extractQuestionsFromImage(
+export async function extractQuestionsFromDocument(
   base64Data: string,
-  mimeType: string = "image/jpeg"
+  mimeType: string = "image/jpeg",
+  questionCount?: number
 ): Promise<GeneratedQuestionItem[]> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey.includes("Dummy") || apiKey === "") {
     throw new Error(
-      "GEMINI_API_KEY is not configured. Add it in your environment variables to enable AI image question extraction."
+      "GEMINI_API_KEY is not configured. Add it in your environment variables to enable AI document/image question extraction."
     );
   }
 
@@ -118,23 +120,29 @@ export async function extractQuestionsFromImage(
     },
   });
 
-  const prompt = `
-You are an expert OCR and exam question parser.
-Carefully read ALL questions visible in the provided image (textbook page, question paper, screenshot, or handwritten/printed sheet).
+  const countInstruction = questionCount
+    ? `Extract or generate up to ${questionCount} complete questions from the document.`
+    : `Extract EVERY complete question visible in the document/image.`;
 
-REQUIREMENTS:
-1. Extract every complete question you can read from the image accurately, preserving any code snippets, math expressions, or formatting.
-2. If a question has multiple-choice options (e.g. A, B, C, D or 1, 2, 3, 4), set "type": "mcq" and put the clean option texts (without "A)", "B)" prefixes unless needed) in "options" (4 items). If there are fewer or more, normalize or use "essay" if it's open-ended.
-3. For MCQs, set "correct_answer" to the exact option string if the answer key/tick/highlight is visible, or infer the mathematically/technically correct option from the 4 options.
-4. For open-ended / descriptive / coding questions without options, set "type": "essay", "options": [], and provide a concise model answer in "correct_answer".
-5. Output STRICT JSON as an array of objects matching this schema:
+  const prompt = `
+You are an expert OCR, PDF parser, and exam question extractor.
+Carefully read ALL pages and sections of the provided document or image (textbook chapter, question paper, PDF with answer key at the end, screenshot, or handwritten/printed sheet).
+
+CRITICAL REQUIREMENTS:
+1. ${countInstruction} Preserve any code snippets, math formulas, or formatting accurately.
+2. CHECK LAST PAGES / BOTTOM FOR ANSWER KEY & EXPLANATIONS: Many study materials and teacher PDFs list questions first and place the Answer Key / Solutions / Explanations at the bottom or on the last pages. Always scan the entire document (including the last pages) and match each question to its EXACT printed answer and explanation!
+3. If the document is pure study notes (no pre-written questions), generate high-quality exam questions from the content with accurate answers and step-by-step explanations.
+4. For MCQs ("type": "mcq"): provide 4 clean options in "options" (without "A)", "B)" prefixes unless needed) and set "correct_answer" to the EXACT string matching one of the 4 items in "options".
+5. For open-ended / descriptive / coding questions without options: set "type": "essay", "options": [], and provide the model answer in "correct_answer".
+6. ALWAYS include a clear, step-by-step "explanation" for every question (using the document's explanation if provided, or deriving a clear step-by-step solution).
+7. Output STRICT JSON as an array of objects:
 [
   {
     "question_text": "string",
     "type": "mcq" | "essay",
     "options": ["Option 1", "Option 2", "Option 3", "Option 4"],
     "correct_answer": "exact option string or model answer",
-    "explanation": "brief explanation"
+    "explanation": "clear step-by-step explanation"
   }
 ]
 `;
@@ -155,7 +163,10 @@ REQUIREMENTS:
     const parsed = JSON.parse(cleaned);
     return Array.isArray(parsed) ? (parsed as GeneratedQuestionItem[]) : [];
   } catch (err) {
-    console.error("Failed to parse Gemini Vision JSON output:", textResponse, err);
-    throw new Error("Could not parse extracted questions from the image.");
+    console.error("Failed to parse Gemini Document JSON output:", textResponse, err);
+    throw new Error("Could not parse extracted questions from the document.");
   }
 }
+
+// Backward-compatible alias for image extraction callers
+export const extractQuestionsFromImage = extractQuestionsFromDocument;

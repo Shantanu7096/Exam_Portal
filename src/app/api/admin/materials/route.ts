@@ -82,7 +82,12 @@ export async function POST(req: NextRequest) {
       const fileName = body?.fileName as string | undefined;
       const fileSize = body?.fileSize as number | undefined;
       const category = (body?.category as string) || "Reference Notes";
-      const folder = body?.folder === "question-images" ? "question-images" : "";
+      const folder =
+        body?.folder === "question-images"
+          ? "question-images"
+          : body?.folder === "temp-extract"
+          ? "temp-extract"
+          : "";
 
       if (!fileName) {
         return NextResponse.json({ error: "File name is required" }, { status: 400 });
