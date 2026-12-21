@@ -7,6 +7,7 @@ import {
   X,
   ExternalLink,
   FileText,
+  Folder,
 } from "lucide-react";
 
 export interface StudentMaterialDoc {
@@ -14,19 +15,23 @@ export interface StudentMaterialDoc {
   url: string;
   size: string;
   category: string;
+  folder?: string;
   createdAt?: string | null;
 }
 
 interface MaterialCardsGridProps {
   docs: StudentMaterialDoc[];
+  folders?: string[];
   variant?: "syllabus" | "material";
 }
 
 export default function MaterialCardsGrid({
   docs,
+  folders = [],
   variant = "material",
 }: MaterialCardsGridProps) {
   const [previewDoc, setPreviewDoc] = useState<StudentMaterialDoc | null>(null);
+  const [activeFolder, setActiveFolder] = useState<string>("all");
 
   const getEmbedUrl = (doc: StudentMaterialDoc) => {
     const lower = doc.name.toLowerCase();
@@ -58,10 +63,60 @@ export default function MaterialCardsGrid({
 
   const isSyllabus = variant === "syllabus";
 
+  const availableFolders = Array.from(
+    new Set([
+      ...folders,
+      ...docs.map((d) => d.folder || "General"),
+    ])
+  ).filter((f) => docs.some((d) => (d.folder || "General") === f));
+
+  const visibleDocs =
+    activeFolder === "all"
+      ? docs
+      : docs.filter((d) => (d.folder || "General") === activeFolder);
+
   return (
     <>
+      {!isSyllabus && availableFolders.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pb-1">
+          <button
+            type="button"
+            onClick={() => setActiveFolder("all")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition border ${
+              activeFolder === "all"
+                ? "bg-slate-900 text-white border-slate-900"
+                : "bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200"
+            }`}
+          >
+            All Materials ({docs.length})
+          </button>
+          {availableFolders.map((folderName) => {
+            const count = docs.filter(
+              (d) => (d.folder || "General") === folderName
+            ).length;
+            return (
+              <button
+                key={folderName}
+                type="button"
+                onClick={() => setActiveFolder(folderName)}
+                className={`inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition border ${
+                  activeFolder === folderName
+                    ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                    : "bg-blue-50/70 text-blue-800 border-blue-200 hover:bg-blue-100"
+                }`}
+              >
+                <Folder className="w-3.5 h-3.5" />
+                <span>
+                  {folderName} ({count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {docs.map((doc, idx) => (
+        {visibleDocs.map((doc, idx) => (
           <div
             key={idx}
             className={`p-4 rounded-xl border transition flex flex-col justify-between ${
@@ -72,16 +127,24 @@ export default function MaterialCardsGrid({
           >
             <div>
               <div className="flex items-start justify-between gap-2 mb-2">
-                <span
-                  className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
-                    isSyllabus
-                      ? "bg-emerald-100 text-emerald-700"
-                      : "bg-blue-100 text-blue-700"
-                  }`}
-                >
-                  {isSyllabus ? "Syllabus PDF" : doc.category}
-                </span>
-                <span className="text-[11px] text-slate-400 font-mono">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                      isSyllabus
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-blue-100 text-blue-700"
+                    }`}
+                  >
+                    {isSyllabus ? "Syllabus PDF" : doc.category}
+                  </span>
+                  {!isSyllabus && doc.folder && doc.folder !== "General" && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 inline-flex items-center space-x-1">
+                      <Folder className="w-2.5 h-2.5" />
+                      <span>{doc.folder}</span>
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] text-slate-400 font-mono shrink-0">
                   {doc.size}
                 </span>
               </div>

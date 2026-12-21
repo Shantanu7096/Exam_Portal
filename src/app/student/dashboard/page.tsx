@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import MaterialCardsGrid from "@/components/student/MaterialCardsGrid";
+import { listStudyMaterialsAndFolders } from "@/lib/study-materials";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -66,19 +67,17 @@ export default async function StudentDashboard() {
 
   let exams: any[] = [];
   let studyMaterials: any[] = [];
+  let materialFolders: string[] = [];
   let leaderboard: LeaderboardEntry[] = [];
 
   try {
-    const [examsRes, materialsRes, resultsRes] = await Promise.all([
+    const [examsRes, materialsResult, resultsRes] = await Promise.all([
       supabase
         .from("exams")
         .select("*")
         .eq("is_active", true)
         .order("created_at", { ascending: false }),
-      supabase.storage.from("study-materials").list("", {
-        limit: 50,
-        sortBy: { column: "created_at", order: "desc" },
-      }),
+      listStudyMaterialsAndFolders(supabase),
       supabase
         .from("user_exams")
         .select(
@@ -100,41 +99,8 @@ export default async function StudentDashboard() {
       exams = examsRes.data;
     }
 
-    if (!materialsRes.error && materialsRes.data) {
-      studyMaterials = materialsRes.data
-        .filter((file) => file.id !== null && file.metadata !== null)
-        .map((file) => {
-          const { data } = supabase.storage
-            .from("study-materials")
-            .getPublicUrl(file.name);
-
-          let category = "Reference Notes";
-          const lower = file.name.toLowerCase();
-          if (lower.includes("syllabus")) {
-            category = "Syllabus Guide";
-          } else if (lower.includes("book") || lower.includes("textbook")) {
-            category = "Reference Book";
-          } else if (
-            lower.includes("question") ||
-            lower.includes("bank") ||
-            lower.includes("pyq")
-          ) {
-            category = "Question Bank";
-          } else if (lower.includes("formula") || lower.includes("sheet")) {
-            category = "Formula Sheet";
-          }
-
-          return {
-            name: file.name.replace(/^\d+_/, ""),
-            url: data.publicUrl,
-            size: file.metadata?.size
-              ? (file.metadata.size / (1024 * 1024)).toFixed(2) + " MB"
-              : "File",
-            category,
-            createdAt: file.created_at,
-          };
-        });
-    }
+    studyMaterials = materialsResult.materials;
+    materialFolders = materialsResult.folders.map((f) => f.name);
 
     if (!resultsRes.error && resultsRes.data) {
       const boardMap = new Map<string, LeaderboardEntry>();
@@ -508,7 +474,11 @@ export default async function StudentDashboard() {
             </p>
           </div>
         ) : (
-          <MaterialCardsGrid docs={resourceDocs} variant="material" />
+          <MaterialCardsGrid
+            docs={resourceDocs}
+            folders={materialFolders}
+            variant="material"
+          />
         )}
       </section>
 
