@@ -129,6 +129,11 @@ export default function AdminLayout({
         </header>
 
         <main className="p-8 flex-1">{children}</main>
+
+        <footer className="border-t border-slate-200 bg-white py-3 px-8 text-center text-xs text-slate-500">
+          PrepPulse Admin Console &bull; Developed by{" "}
+          <span className="font-semibold text-slate-700">Shantanu Patil</span>
+        </footer>
       </div>
     </div>
   );

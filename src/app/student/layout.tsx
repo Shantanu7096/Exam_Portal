@@ -54,6 +54,11 @@ export default function StudentLayout({
         {children}
       </main>
 
+      <footer className="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">
+        PrepPulse &bull; Developed by{" "}
+        <span className="font-semibold text-slate-700">Shantanu Patil</span>
+      </footer>
+
       <StudentCopilot />
     </div>
   );

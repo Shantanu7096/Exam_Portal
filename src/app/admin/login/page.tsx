@@ -190,6 +190,10 @@ export default function AdminLoginPage() {
             </a>
           </div>
         </div>
+
+        <p className="mt-6 text-center text-[11px] text-slate-500">
+          Developed by <span className="text-slate-300 font-semibold">Shantanu Patil</span>
+        </p>
       </div>
     </div>
   );

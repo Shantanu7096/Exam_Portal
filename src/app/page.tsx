@@ -103,8 +103,11 @@ export default function HomePage({
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-800 py-6 text-center text-xs text-slate-500">
-        Enterprise Placement Assessment Engine • Next.js App Router, Supabase & Google Gemini AI
+      <footer className="border-t border-slate-800 py-6 text-center text-xs text-slate-400 space-y-1">
+        <p>PrepPulse Assessment &amp; Placement Prep Portal</p>
+        <p className="text-slate-500">
+          Developed by <span className="text-slate-200 font-semibold">Shantanu Patil</span>
+        </p>
       </footer>
     </div>
   );
