@@ -12,9 +12,10 @@ import {
   Send,
   Camera,
   CameraOff,
-  AlertTriangle,
   CheckCircle2,
   Shield,
+  LayoutGrid,
+  X,
 } from "lucide-react";
 import { Question, QuestionStatus, UserResponse } from "@/types/exam";
 import { parseQuestionContent } from "@/lib/question-format";
@@ -27,6 +28,7 @@ interface ExamUIProps {
   candidateName: string;
   candidateRollNumber: string;
   initialTimeRemaining: number; // in seconds
+  requireWebcam?: boolean;
   questions: Question[];
   initialResponses?: Record<string, UserResponse>;
   onSubmitExam: (
@@ -46,6 +48,7 @@ export default function ExamUI({
   candidateName,
   candidateRollNumber,
   initialTimeRemaining,
+  requireWebcam = true,
   questions,
   initialResponses = {},
   onSubmitExam,
@@ -54,6 +57,7 @@ export default function ExamUI({
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [hasStarted, setHasStarted] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [showMobilePalette, setShowMobilePalette] = useState<boolean>(false);
   const [showWarningModal, setShowWarningModal] = useState<boolean>(false);
   const [warningMessage, setWarningMessage] = useState<string>("");
   const [violationCount, setViolationCount] = useState<number>(0);
@@ -61,10 +65,10 @@ export default function ExamUI({
     useState<number>(initialTimeRemaining);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  // Webcam proctoring state
+  // Webcam proctoring state (local preview only — never recorded or sent to AI/server)
   const [webcamStatus, setWebcamStatus] = useState<
-    "checking" | "required" | "granted" | "unavailable" | "denied"
-  >("checking");
+    "checking" | "required" | "granted" | "unavailable" | "denied" | "disabled"
+  >(requireWebcam ? "checking" : "disabled");
   const [webcamError, setWebcamError] = useState<string | null>(null);
   const webcamStreamRef = useRef<MediaStream | null>(null);
   const preTestVideoRef = useRef<HTMLVideoElement>(null);
@@ -98,13 +102,13 @@ export default function ExamUI({
     }
   );
 
-  // Keep latest responses & submit state in refs for event listeners
   const responsesRef = useRef(responses);
   responsesRef.current = responses;
   const isSubmittingRef = useRef(isSubmitting);
   isSubmittingRef.current = isSubmitting;
   const hasStartedRef = useRef(hasStarted);
   hasStartedRef.current = hasStarted;
+  const fullscreenSupportedRef = useRef(false);
 
   const activeQuestion = questions[currentIndex] || questions[0];
   const activeResponse = responses[activeQuestion?.id];
@@ -117,8 +121,13 @@ export default function ExamUI({
     }
   }, []);
 
-  // Check webcam hardware availability on mount
+  // Check webcam hardware availability ONLY for admin/teacher-assigned tests
   useEffect(() => {
+    if (!requireWebcam) {
+      setWebcamStatus("disabled");
+      return;
+    }
+
     let mounted = true;
     async function checkCameraHardware() {
       try {
@@ -133,11 +142,7 @@ export default function ExamUI({
         const devices = await navigator.mediaDevices.enumerateDevices();
         const hasVideoInput = devices.some((d) => d.kind === "videoinput");
         if (!mounted) return;
-        if (hasVideoInput) {
-          setWebcamStatus("required");
-        } else {
-          setWebcamStatus("unavailable");
-        }
+        setWebcamStatus(hasVideoInput ? "required" : "unavailable");
       } catch {
         if (mounted) setWebcamStatus("unavailable");
       }
@@ -147,7 +152,7 @@ export default function ExamUI({
       mounted = false;
       stopWebcamStream();
     };
-  }, [stopWebcamStream]);
+  }, [requireWebcam, stopWebcamStream]);
 
   // Attach stream to whichever video element is mounted
   useEffect(() => {
@@ -184,9 +189,12 @@ export default function ExamUI({
     }
   };
 
-  // 1. Fullscreen Request & Start Test
+  // 1. Fullscreen Request & Start Test (graceful fallback for mobile browsers like iOS Safari)
   const requestFullscreenLock = async () => {
-    if (webcamStatus === "required" || webcamStatus === "denied") {
+    if (
+      requireWebcam &&
+      (webcamStatus === "required" || webcamStatus === "denied")
+    ) {
       const ok = await requestWebcamAccess();
       if (!ok) return;
     }
@@ -194,14 +202,27 @@ export default function ExamUI({
     try {
       if (document.documentElement.requestFullscreen) {
         await document.documentElement.requestFullscreen();
+        fullscreenSupportedRef.current = true;
+      } else {
+        fullscreenSupportedRef.current = false;
       }
       setIsFullscreen(true);
       setHasStarted(true);
     } catch (err) {
-      console.error("Fullscreen request failed", err);
-      alert(
-        "Full-screen permission is required to begin this assessment. Please allow full-screen mode."
-      );
+      // Mobile browsers (e.g. iOS Safari) may not allow Fullscreen API
+      const isMobile =
+        typeof navigator !== "undefined" &&
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+      if (isMobile) {
+        fullscreenSupportedRef.current = false;
+        setIsFullscreen(true);
+        setHasStarted(true);
+      } else {
+        console.error("Fullscreen request failed", err);
+        alert(
+          "Full-screen permission is required to begin this assessment. Please allow full-screen mode."
+        );
+      }
     }
   };
 
@@ -240,6 +261,7 @@ export default function ExamUI({
 
   useEffect(() => {
     const handleFullscreenChange = () => {
+      if (!fullscreenSupportedRef.current) return;
       const active = !!document.fullscreenElement;
       setIsFullscreen(active);
       // Immediately auto-submit if student exits fullscreen during an active test
@@ -313,7 +335,6 @@ export default function ExamUI({
     return () => clearInterval(syncInterval);
   }, [hasStarted, remainingTime, onSyncProgress]);
 
-  // Helper formatting hh:mm:ss
   const formatTimer = (seconds: number) => {
     const hrs = Math.floor(seconds / 3600);
     const mins = Math.floor((seconds % 3600) / 60);
@@ -323,7 +344,6 @@ export default function ExamUI({
       .padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
   };
 
-  // User Actions
   const handleAnswerSelect = (val: string) => {
     setResponses((prev) => ({
       ...prev,
@@ -395,10 +415,10 @@ export default function ExamUI({
         return prev;
       });
       setCurrentIndex(targetIndex);
+      setShowMobilePalette(false);
     }
   };
 
-  // Palette button color styles
   const getBadgeStyle = (status: QuestionStatus) => {
     switch (status) {
       case "answered":
@@ -415,7 +435,6 @@ export default function ExamUI({
     }
   };
 
-  // Calculate live question status counts
   const statusCounts = questions.reduce(
     (acc, q) => {
       const st = responses[q.id]?.status || "not_visited";
@@ -442,20 +461,23 @@ export default function ExamUI({
   // Pre-Test Instructions & Webcam Verification Screen
   if (!hasStarted || !isFullscreen) {
     const canBegin =
-      webcamStatus === "granted" || webcamStatus === "unavailable";
+      !requireWebcam ||
+      webcamStatus === "granted" ||
+      webcamStatus === "unavailable" ||
+      webcamStatus === "disabled";
 
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-4 sm:p-6 overflow-y-auto select-none">
-        <div className="max-w-2xl w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl text-white space-y-6 my-auto">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-            <BrandLogo subtitle="Proctored Assessment Instructions" />
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-3 sm:p-6 overflow-y-auto select-none">
+        <div className="max-w-2xl w-full bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-8 shadow-2xl text-white space-y-5 my-auto">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-4">
+            <BrandLogo subtitle="Assessment Instructions" />
             <span className="text-xs font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30 px-3 py-1 rounded-full">
               Time Limit: {scheduledMinutes} Mins
             </span>
           </div>
 
           <div>
-            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+            <h2 className="text-lg sm:text-2xl font-extrabold tracking-tight text-white">
               {examTitle}
             </h2>
             <p className="text-xs text-slate-400 mt-1">
@@ -466,7 +488,7 @@ export default function ExamUI({
           </div>
 
           {/* Mandatory Instructions Box */}
-          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-3 text-xs sm:text-sm text-slate-300">
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-2.5 text-xs sm:text-sm text-slate-300">
             <h3 className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center space-x-2">
               <Shield className="w-4 h-4" />
               <span>Important Examination Rules &amp; Instructions</span>
@@ -483,88 +505,93 @@ export default function ExamUI({
                 <strong className="text-rose-400">
                   Full-Screen Lock (Strict Auto-Submit):
                 </strong>{" "}
-                The assessment runs in mandatory full-screen mode.{" "}
+                On supported browsers, exiting full-screen mode at any time will{" "}
                 <span className="text-rose-300 font-semibold">
-                  Exiting full-screen mode at any time will automatically submit your test immediately.
+                  automatically submit your test immediately.
                 </span>
               </li>
               <li>
                 <strong>Tab Switching &amp; Focus Loss:</strong> Switching browser tabs,
-                minimizing the window, or opening other apps logs a security infraction
-                (3 infractions result in automatic submission).
+                minimizing, or opening other apps logs a security infraction (3 infractions
+                result in automatic submission).
               </li>
-              <li>
-                <strong>Webcam Proctoring:</strong> If your laptop or system has a
-                webcam, you must grant camera access before starting. Systems without a
-                camera can proceed directly.
-              </li>
+              {requireWebcam && (
+                <li>
+                  <strong>Webcam Proctoring (Live Preview Only):</strong> If your device has a
+                  webcam, camera access is required for this assigned test.{" "}
+                  <span className="text-emerald-300">
+                    No photos or video are ever recorded, stored, or sent to AI.
+                  </span>
+                </li>
+              )}
             </ul>
           </div>
 
-          {/* Hardware Webcam Check Card */}
-          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-start space-x-3">
-              <div
-                className={`p-2.5 rounded-lg shrink-0 ${
-                  webcamStatus === "granted"
-                    ? "bg-emerald-500/15 text-emerald-400"
-                    : webcamStatus === "unavailable"
-                    ? "bg-slate-800 text-slate-400"
-                    : "bg-amber-500/15 text-amber-400"
-                }`}
-              >
-                {webcamStatus === "unavailable" ? (
-                  <CameraOff className="w-5 h-5" />
-                ) : (
-                  <Camera className="w-5 h-5" />
-                )}
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white">
-                  {webcamStatus === "checking" && "Checking system camera hardware..."}
-                  {webcamStatus === "required" && "Webcam Detected — Access Required"}
-                  {webcamStatus === "granted" && "Webcam Active & Verified"}
-                  {webcamStatus === "denied" && "Webcam Permission Required"}
-                  {webcamStatus === "unavailable" &&
-                    "No Webcam Hardware Detected"}
-                </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  {webcamStatus === "required" &&
-                    "Your system has a webcam. Please allow camera access to unlock the test."}
-                  {webcamStatus === "granted" &&
-                    "Proctoring feed is active. Do not cover or disconnect your camera."}
-                  {webcamStatus === "denied" &&
-                    (webcamError ||
-                      "Camera permission was blocked. Enable camera access in your browser and retry.")}
-                  {webcamStatus === "unavailable" &&
-                    "No camera found on this device. You may proceed directly to the assessment."}
-                </p>
-              </div>
-            </div>
-
-            {webcamStatus === "granted" ? (
-              <div className="flex items-center space-x-2 shrink-0">
-                <video
-                  ref={preTestVideoRef}
-                  autoPlay
-                  muted
-                  playsInline
-                  className="w-20 h-14 rounded-lg object-cover border border-emerald-500/50 bg-black"
-                />
-                <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-              </div>
-            ) : (
-              (webcamStatus === "required" || webcamStatus === "denied") && (
-                <button
-                  type="button"
-                  onClick={requestWebcamAccess}
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-lg transition shrink-0"
+          {/* Hardware Webcam Check Card (ONLY for admin/teacher-assigned tests) */}
+          {requireWebcam && (
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="flex items-start space-x-3 w-full">
+                <div
+                  className={`p-2.5 rounded-lg shrink-0 ${
+                    webcamStatus === "granted"
+                      ? "bg-emerald-500/15 text-emerald-400"
+                      : webcamStatus === "unavailable"
+                      ? "bg-slate-800 text-slate-400"
+                      : "bg-amber-500/15 text-amber-400"
+                  }`}
                 >
-                  Allow Webcam Access
-                </button>
-              )
-            )}
-          </div>
+                  {webcamStatus === "unavailable" ? (
+                    <CameraOff className="w-5 h-5" />
+                  ) : (
+                    <Camera className="w-5 h-5" />
+                  )}
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-white">
+                    {webcamStatus === "checking" && "Checking system camera hardware..."}
+                    {webcamStatus === "required" && "Webcam Detected — Access Required"}
+                    {webcamStatus === "granted" && "Webcam Active (Local Preview Only)"}
+                    {webcamStatus === "denied" && "Webcam Permission Required"}
+                    {webcamStatus === "unavailable" && "No Webcam Hardware Detected"}
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {webcamStatus === "required" &&
+                      "This assigned test requires camera permission. No images or video are saved."}
+                    {webcamStatus === "granted" &&
+                      "Local proctoring preview active. Nothing is recorded or stored."}
+                    {webcamStatus === "denied" &&
+                      (webcamError ||
+                        "Camera permission was blocked. Enable camera access in your browser and retry.")}
+                    {webcamStatus === "unavailable" &&
+                      "No camera found on this device. You may proceed directly to the assessment."}
+                  </p>
+                </div>
+              </div>
+
+              {webcamStatus === "granted" ? (
+                <div className="flex items-center space-x-2 shrink-0">
+                  <video
+                    ref={preTestVideoRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    className="w-20 h-14 rounded-lg object-cover border border-emerald-500/50 bg-black"
+                  />
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                </div>
+              ) : (
+                (webcamStatus === "required" || webcamStatus === "denied") && (
+                  <button
+                    type="button"
+                    onClick={requestWebcamAccess}
+                    className="w-full sm:w-auto px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-lg transition shrink-0"
+                  >
+                    Allow Webcam Access
+                  </button>
+                )
+              )}
+            </div>
+          )}
 
           <button
             type="button"
@@ -575,7 +602,7 @@ export default function ExamUI({
             <Maximize className="w-4 h-4" />
             <span>
               {canBegin
-                ? "I Understand — Enter Fullscreen & Begin Test"
+                ? "I Understand — Begin Assessment"
                 : "Grant Webcam Access Above to Begin"}
             </span>
           </button>
@@ -594,38 +621,176 @@ export default function ExamUI({
     );
   }
 
+  const renderPaletteContent = () => (
+    <>
+      {/* Prominent Time Remaining Box */}
+      <div className="p-4 bg-slate-900 text-white border-b border-slate-800 shrink-0">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center space-x-1.5">
+            <Clock className="w-3.5 h-3.5 text-amber-400" />
+            <span>Time Remaining</span>
+          </span>
+          <span className="text-[10px] font-semibold text-slate-400">
+            {scheduledMinutes}m Total
+          </span>
+        </div>
+        <div
+          className={`text-2xl font-mono font-black mt-1 tracking-wider ${
+            remainingTime <= 300
+              ? "text-rose-400 animate-pulse"
+              : "text-amber-400"
+          }`}
+        >
+          {formatTimer(remainingTime)}
+        </div>
+      </div>
+
+      {/* Live Attempted / Not Attempted / Marked Summary */}
+      <div className="p-4 border-b border-slate-200 bg-white space-y-3 shrink-0">
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
+            <div className="text-base font-extrabold text-emerald-700">
+              {statusCounts.attempted}
+            </div>
+            <div className="text-[10px] font-bold text-emerald-800 uppercase">
+              Attempted
+            </div>
+          </div>
+          <div className="p-2 rounded-lg bg-rose-50 border border-rose-200">
+            <div className="text-base font-extrabold text-rose-700">
+              {statusCounts.notAttempted}
+            </div>
+            <div className="text-[10px] font-bold text-rose-800 uppercase">
+              Not Attempted
+            </div>
+          </div>
+          <div className="p-2 rounded-lg bg-purple-50 border border-purple-200">
+            <div className="text-base font-extrabold text-purple-700">
+              {statusCounts.marked}
+            </div>
+            <div className="text-[10px] font-bold text-purple-800 uppercase">
+              Review
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5 text-[10px] text-slate-600 pt-1">
+          <div className="flex items-center space-x-1.5">
+            <span className="w-4 h-4 rounded bg-emerald-600 text-white flex items-center justify-center font-bold text-[9px]">
+              ✓
+            </span>
+            <span>Attempted</span>
+          </div>
+          <div className="flex items-center space-x-1.5">
+            <span className="w-4 h-4 rounded bg-rose-600 text-white flex items-center justify-center font-bold text-[9px]">
+              ✗
+            </span>
+            <span>Not Attempted</span>
+          </div>
+          <div className="flex items-center space-x-1.5">
+            <span className="w-4 h-4 rounded bg-gray-200 text-slate-700 border border-slate-300 flex items-center justify-center font-bold text-[9px]">
+              -
+            </span>
+            <span>Not Visited ({statusCounts.notVisited})</span>
+          </div>
+          <div className="flex items-center space-x-1.5">
+            <span className="w-4 h-4 rounded bg-purple-600 text-white flex items-center justify-center font-bold text-[9px]">
+              ★
+            </span>
+            <span>Marked for Review</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Palette Question Buttons Grid */}
+      <div className="flex-1 overflow-y-auto p-4">
+        <h4 className="text-xs font-bold text-slate-700 uppercase mb-3">
+          Question Palette ({questions.length})
+        </h4>
+        <div className="grid grid-cols-5 gap-2.5">
+          {questions.map((q, idx) => {
+            const qResp = responses[q.id];
+            const status: QuestionStatus = qResp?.status || "not_visited";
+            const isCurrent = idx === currentIndex;
+
+            return (
+              <button
+                key={q.id}
+                type="button"
+                onClick={() => navigateToQuestion(idx)}
+                className={`h-9 w-9 rounded-md font-bold text-xs flex items-center justify-center transition border ${getBadgeStyle(
+                  status
+                )} ${
+                  isCurrent
+                    ? "ring-2 ring-offset-2 ring-blue-600 scale-105 shadow-md"
+                    : "hover:opacity-90"
+                }`}
+              >
+                {idx + 1}
+                {status === "answered_and_marked" && (
+                  <span className="absolute bottom-0.5 right-0.5 w-2 h-2 bg-emerald-400 rounded-full border border-white" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Final Submit Section */}
+      <div className="p-4 border-t border-slate-200 bg-white shrink-0">
+        <button
+          type="button"
+          disabled={isSubmitting}
+          onClick={() => {
+            if (
+              window.confirm(
+                "Are you sure you want to finalize and submit the exam? You will not be able to change your answers."
+              )
+            ) {
+              triggerAutoSubmit("Student Requested Final Submit");
+            }
+          }}
+          className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold uppercase rounded-lg shadow transition flex items-center justify-center space-x-2"
+        >
+          <Send className="w-4 h-4" />
+          <span>{isSubmitting ? "Submitting..." : "Submit Assessment"}</span>
+        </button>
+      </div>
+    </>
+  );
+
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 z-50 flex flex-col h-screen w-screen overflow-hidden select-none bg-slate-100 text-slate-900 font-sans"
+      className="fixed inset-0 z-50 flex flex-col h-dvh w-screen overflow-hidden select-none bg-slate-100 text-slate-900 font-sans"
     >
       {/* 1. TOP HEADER */}
-      <header className="h-16 bg-[#1e293b] text-white flex items-center justify-between px-6 shadow-md border-b border-slate-700 shrink-0">
-        <div className="flex items-center space-x-4">
+      <header className="h-14 sm:h-16 bg-[#1e293b] text-white flex items-center justify-between px-4 sm:px-6 shadow-md border-b border-slate-700 shrink-0">
+        <div className="flex items-center space-x-3 sm:space-x-4 min-w-0">
           <BrandLogo size="sm" />
-          <div className="hidden sm:block border-l border-slate-700 pl-4">
+          <div className="hidden sm:block border-l border-slate-700 pl-4 min-w-0">
             <h1 className="font-bold text-sm tracking-wide truncate max-w-md">
               {examTitle}
             </h1>
             <p className="text-[11px] text-slate-400">
-              Proctored Full-Screen Assessment
+              {requireWebcam ? "Proctored Assessment" : "Practice Assessment"}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center space-x-4">
-          {webcamStatus === "granted" && (
-            <div className="hidden md:flex items-center space-x-2 bg-slate-900/80 border border-slate-700 rounded-lg px-2.5 py-1">
+        <div className="flex items-center space-x-3">
+          {requireWebcam && webcamStatus === "granted" && (
+            <div className="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-700 rounded-lg px-2 py-1">
               <video
                 ref={liveVideoRef}
                 autoPlay
                 muted
                 playsInline
-                className="w-8 h-6 rounded object-cover bg-black"
+                className="w-7 h-5 rounded object-cover bg-black"
               />
-              <span className="text-[10px] font-semibold text-emerald-400 flex items-center space-x-1">
+              <span className="text-[10px] font-semibold text-emerald-400 hidden sm:flex items-center space-x-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>CAM ON</span>
+                <span>CAM</span>
               </span>
             </div>
           )}
@@ -642,16 +807,44 @@ export default function ExamUI({
         </div>
       </header>
 
-      {/* 2. MAIN BODY (Split View: Left Question / Right Status, Timer & Palette) */}
+      {/* MOBILE COMPACT STATUS BAR (< lg) */}
+      <div className="lg:hidden bg-slate-900 text-white px-4 py-2 flex items-center justify-between border-b border-slate-800 shrink-0">
+        <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-1.5">
+            <Clock className="w-4 h-4 text-amber-400" />
+            <span
+              className={`font-mono font-bold text-sm ${
+                remainingTime <= 300 ? "text-rose-400 animate-pulse" : "text-amber-400"
+              }`}
+            >
+              {formatTimer(remainingTime)}
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-300">
+            <strong className="text-emerald-400">{statusCounts.attempted}</strong>/{questions.length} Done
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowMobilePalette(true)}
+          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold flex items-center space-x-1.5"
+        >
+          <LayoutGrid className="w-3.5 h-3.5" />
+          <span>Palette &amp; Submit</span>
+        </button>
+      </div>
+
+      {/* 2. MAIN BODY */}
       <div className="flex flex-1 overflow-hidden">
         {/* LEFT WORKSPACE: QUESTION & INPUT */}
-        <main className="flex-1 flex flex-col bg-white overflow-hidden border-r border-slate-300">
-          {/* Sub Header for Question Index and Marks */}
-          <div className="h-12 border-b border-slate-200 bg-slate-50 flex items-center justify-between px-6 shrink-0">
-            <div className="text-sm font-bold text-slate-800">
+        <main className="flex-1 flex flex-col bg-white overflow-hidden lg:border-r border-slate-300">
+          {/* Sub Header */}
+          <div className="h-11 sm:h-12 border-b border-slate-200 bg-slate-50 flex items-center justify-between px-4 sm:px-6 shrink-0">
+            <div className="text-xs sm:text-sm font-bold text-slate-800">
               Question {currentIndex + 1} of {questions.length}
             </div>
-            <div className="flex items-center space-x-4 text-xs font-semibold">
+            <div className="flex items-center space-x-2 sm:space-x-4 text-[11px] sm:text-xs font-semibold">
               <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                 +{activeQuestion.marks} Mark
               </span>
@@ -664,7 +857,7 @@ export default function ExamUI({
           </div>
 
           {/* Question Text & Options Scrollable Area */}
-          <div className="flex-1 overflow-y-auto p-6 lg:p-8">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
             {(() => {
               const parsed = parseQuestionContent(activeQuestion.question_text);
               return (
@@ -674,12 +867,12 @@ export default function ExamUI({
                       <img
                         src={parsed.imageUrl}
                         alt={`Question ${currentIndex + 1}`}
-                        className="max-h-96 w-auto object-contain rounded-lg"
+                        className="max-h-72 sm:max-h-96 w-auto object-contain rounded-lg"
                       />
                     </div>
                   )}
                   {parsed.text && (
-                    <div className="prose max-w-none text-slate-900 mb-6 font-medium text-base whitespace-pre-wrap leading-relaxed">
+                    <div className="prose max-w-none text-slate-900 mb-6 font-medium text-sm sm:text-base whitespace-pre-wrap leading-relaxed">
                       {parsed.text}
                     </div>
                   )}
@@ -689,13 +882,13 @@ export default function ExamUI({
 
             {/* MCQ Options */}
             {activeQuestion.type === "mcq" && activeQuestion.options_json && (
-              <div className="space-y-3 mt-4">
+              <div className="space-y-2.5 sm:space-y-3 mt-4">
                 {activeQuestion.options_json.map((option, idx) => {
                   const isSelected = activeResponse?.selected_answer === option;
                   return (
                     <label
                       key={idx}
-                      className={`flex items-start p-4 border rounded-lg cursor-pointer transition ${
+                      className={`flex items-start p-3.5 sm:p-4 border rounded-lg cursor-pointer transition ${
                         isSelected
                           ? "border-blue-600 bg-blue-50/80 shadow-sm"
                           : "border-slate-200 hover:bg-slate-50"
@@ -707,7 +900,7 @@ export default function ExamUI({
                         value={option}
                         checked={isSelected}
                         onChange={() => handleAnswerSelect(option)}
-                        className="mt-1 h-4 w-4 text-blue-600 border-slate-300 focus:ring-blue-500"
+                        className="mt-1 h-4 w-4 text-blue-600 border-slate-300 focus:ring-blue-500 shrink-0"
                       />
                       <span className="ml-3 text-sm text-slate-800 font-normal leading-normal">
                         {option}
@@ -725,189 +918,76 @@ export default function ExamUI({
                   Code / Detailed Answer Input:
                 </label>
                 <textarea
-                  rows={9}
+                  rows={7}
                   value={activeResponse?.selected_answer || ""}
                   onChange={(e) => handleAnswerSelect(e.target.value)}
                   placeholder="Write your explanation or code solution here..."
-                  className="w-full p-4 border border-slate-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-slate-50"
+                  className="w-full p-3.5 border border-slate-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-slate-50"
                 />
               </div>
             )}
           </div>
 
-          {/* BOTTOM CONTROLS BAR */}
-          <footer className="h-16 border-t border-slate-200 bg-slate-50 flex items-center justify-between px-6 shrink-0">
-            <div className="flex items-center space-x-3">
+          {/* BOTTOM CONTROLS BAR (Responsive for Mobile + Desktop) */}
+          <footer className="border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-2.5 sm:py-3 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleMarkForReviewAndNext}
-                className="px-4 py-2 border border-purple-600 text-purple-700 hover:bg-purple-50 rounded text-xs font-semibold uppercase tracking-wider transition flex items-center space-x-1.5"
+                className="px-3 py-2 border border-purple-600 text-purple-700 hover:bg-purple-50 rounded text-[11px] sm:text-xs font-semibold uppercase tracking-wider transition flex items-center space-x-1"
               >
-                <BookmarkCheck className="w-4 h-4" />
-                <span>Mark for Review &amp; Next</span>
+                <BookmarkCheck className="w-3.5 h-3.5" />
+                <span>Review &amp; Next</span>
               </button>
               <button
                 type="button"
                 onClick={handleClearResponse}
-                className="px-4 py-2 border border-slate-300 text-slate-700 hover:bg-slate-100 rounded text-xs font-semibold uppercase tracking-wider transition flex items-center space-x-1.5"
+                className="px-3 py-2 border border-slate-300 text-slate-700 hover:bg-slate-100 rounded text-[11px] sm:text-xs font-semibold uppercase tracking-wider transition flex items-center space-x-1"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Clear Response</span>
+                <span>Clear</span>
               </button>
             </div>
 
-            <div className="flex items-center space-x-3">
-              <button
-                type="button"
-                onClick={handleSaveAndNext}
-                className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-semibold uppercase tracking-wider shadow transition flex items-center space-x-1.5"
-              >
-                <CheckCircle className="w-4 h-4" />
-                <span>Save &amp; Next</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleSaveAndNext}
+              className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] sm:text-xs font-semibold uppercase tracking-wider shadow transition flex items-center space-x-1.5 ml-auto"
+            >
+              <CheckCircle className="w-4 h-4" />
+              <span>Save &amp; Next</span>
+            </button>
           </footer>
         </main>
 
-        {/* RIGHT PANEL: TIMER, QUESTION STATUS SUMMARY & PALETTE */}
-        <aside className="w-80 bg-slate-50 border-l border-slate-200 flex flex-col shrink-0">
-          {/* Prominent Right-Side Time Remaining Box */}
-          <div className="p-4 bg-slate-900 text-white border-b border-slate-800 shrink-0">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center space-x-1.5">
-                <Clock className="w-3.5 h-3.5 text-amber-400" />
-                <span>Time Remaining</span>
-              </span>
-              <span className="text-[10px] font-semibold text-slate-400">
-                {scheduledMinutes}m Total
-              </span>
-            </div>
-            <div
-              className={`text-2xl font-mono font-black mt-1 tracking-wider ${
-                remainingTime <= 300
-                  ? "text-rose-400 animate-pulse"
-                  : "text-amber-400"
-              }`}
-            >
-              {formatTimer(remainingTime)}
-            </div>
-          </div>
-
-          {/* Live Attempted / Not Attempted / Marked Summary */}
-          <div className="p-4 border-b border-slate-200 bg-white space-y-3 shrink-0">
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
-                <div className="text-base font-extrabold text-emerald-700">
-                  {statusCounts.attempted}
-                </div>
-                <div className="text-[10px] font-bold text-emerald-800 uppercase">
-                  Attempted
-                </div>
-              </div>
-              <div className="p-2 rounded-lg bg-rose-50 border border-rose-200">
-                <div className="text-base font-extrabold text-rose-700">
-                  {statusCounts.notAttempted}
-                </div>
-                <div className="text-[10px] font-bold text-rose-800 uppercase">
-                  Not Attempted
-                </div>
-              </div>
-              <div className="p-2 rounded-lg bg-purple-50 border border-purple-200">
-                <div className="text-base font-extrabold text-purple-700">
-                  {statusCounts.marked}
-                </div>
-                <div className="text-[10px] font-bold text-purple-800 uppercase">
-                  Review
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5 text-[10px] text-slate-600 pt-1">
-              <div className="flex items-center space-x-1.5">
-                <span className="w-4 h-4 rounded bg-emerald-600 text-white flex items-center justify-center font-bold text-[9px]">
-                  ✓
-                </span>
-                <span>Attempted</span>
-              </div>
-              <div className="flex items-center space-x-1.5">
-                <span className="w-4 h-4 rounded bg-rose-600 text-white flex items-center justify-center font-bold text-[9px]">
-                  ✗
-                </span>
-                <span>Not Attempted</span>
-              </div>
-              <div className="flex items-center space-x-1.5">
-                <span className="w-4 h-4 rounded bg-gray-200 text-slate-700 border border-slate-300 flex items-center justify-center font-bold text-[9px]">
-                  -
-                </span>
-                <span>Not Visited ({statusCounts.notVisited})</span>
-              </div>
-              <div className="flex items-center space-x-1.5">
-                <span className="w-4 h-4 rounded bg-purple-600 text-white flex items-center justify-center font-bold text-[9px]">
-                  ★
-                </span>
-                <span>Marked for Review</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Palette Question Buttons Grid */}
-          <div className="flex-1 overflow-y-auto p-4">
-            <h4 className="text-xs font-bold text-slate-700 uppercase mb-3">
-              Question Palette ({questions.length})
-            </h4>
-            <div className="grid grid-cols-5 gap-2.5">
-              {questions.map((q, idx) => {
-                const qResp = responses[q.id];
-                const status: QuestionStatus = qResp?.status || "not_visited";
-                const isCurrent = idx === currentIndex;
-
-                return (
-                  <button
-                    key={q.id}
-                    type="button"
-                    onClick={() => navigateToQuestion(idx)}
-                    className={`h-9 w-9 rounded-md font-bold text-xs flex items-center justify-center transition border ${getBadgeStyle(
-                      status
-                    )} ${
-                      isCurrent
-                        ? "ring-2 ring-offset-2 ring-blue-600 scale-105 shadow-md"
-                        : "hover:opacity-90"
-                    }`}
-                  >
-                    {idx + 1}
-                    {status === "answered_and_marked" && (
-                      <span className="absolute bottom-0.5 right-0.5 w-2 h-2 bg-emerald-400 rounded-full border border-white" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Final Submit Section */}
-          <div className="p-4 border-t border-slate-200 bg-white shrink-0">
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    "Are you sure you want to finalize and submit the exam? You will not be able to change your answers."
-                  )
-                ) {
-                  triggerAutoSubmit("Student Requested Final Submit");
-                }
-              }}
-              className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold uppercase rounded-lg shadow transition flex items-center justify-center space-x-2"
-            >
-              <Send className="w-4 h-4" />
-              <span>{isSubmitting ? "Submitting..." : "Submit Assessment"}</span>
-            </button>
-          </div>
+        {/* DESKTOP RIGHT PANEL */}
+        <aside className="hidden lg:flex w-80 bg-slate-50 border-l border-slate-200 flex-col shrink-0">
+          {renderPaletteContent()}
         </aside>
       </div>
 
-      {/* 3. VIOLATION MODAL DIALOG (Tab Switch / Window Blur) */}
+      {/* MOBILE SLIDE-OVER PALETTE DRAWER */}
+      {showMobilePalette && (
+        <div className="fixed inset-0 z-50 lg:hidden flex justify-end bg-black/60 backdrop-blur-sm">
+          <div className="w-80 max-w-[90vw] bg-slate-50 h-full flex flex-col shadow-2xl">
+            <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+              <span className="text-xs font-bold uppercase tracking-wider">
+                Exam Status &amp; Palette
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowMobilePalette(false)}
+                className="p-1 text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {renderPaletteContent()}
+          </div>
+        </div>
+      )}
+
+      {/* 3. VIOLATION MODAL DIALOG */}
       {showWarningModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-white rounded-xl p-6 max-w-md w-full shadow-2xl border-2 border-rose-500 text-center">

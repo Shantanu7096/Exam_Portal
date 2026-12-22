@@ -225,6 +225,7 @@ export async function POST(
     return NextResponse.json({
       id: exam.id,
       title: exam.title,
+      type: exam.type || "mock",
       duration: exam.duration,
       questions: studentSafeQuestions,
       userExamId: userExam.id,

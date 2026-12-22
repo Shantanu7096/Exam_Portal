@@ -17,6 +17,7 @@ export default function StudentLiveExamPage() {
   const [examData, setExamData] = useState<{
     id: string;
     title: string;
+    type?: string;
     duration: number;
     questions: Question[];
     userExamId: string;
@@ -218,6 +219,7 @@ export default function StudentLiveExamPage() {
       candidateName={examData.candidateName}
       candidateRollNumber={examData.candidateRollNumber}
       initialTimeRemaining={examData.remainingTime}
+      requireWebcam={examData.type !== "practice"}
       questions={examData.questions}
       initialResponses={examData.initialResponses}
       onSubmitExam={handleSubmitExam}
