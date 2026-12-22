@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   LayoutDashboard,
@@ -13,6 +13,7 @@ import {
   Layers,
   Menu,
   X,
+  Video,
 } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
 import SignOutButton from "@/components/SignOutButton";
@@ -23,6 +24,16 @@ export default function AdminShell({
   children: React.ReactNode;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/admin/proctoring-auth", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.authorized) setIsSuperAdmin(true);
+      })
+      .catch(() => {});
+  }, []);
 
   const navLinks = (
     <nav className="flex-1 px-4 py-6 space-y-1 text-sm font-medium overflow-y-auto">
@@ -88,6 +99,17 @@ export default function AdminShell({
         <ShieldCheck className="w-4 h-4 text-indigo-400" />
         <span>Faculty &amp; Admins</span>
       </Link>
+
+      {isSuperAdmin && (
+        <Link
+          href="/admin/proctoring"
+          onClick={() => setMobileMenuOpen(false)}
+          className="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-rose-300 hover:text-white hover:bg-rose-950/50 transition"
+        >
+          <Video className="w-4 h-4 text-rose-400" />
+          <span>Live Proctoring</span>
+        </Link>
+      )}
 
       <div className="pt-4 mt-4 border-t border-slate-800">
         <span className="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-500">

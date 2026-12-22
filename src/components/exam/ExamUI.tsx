@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Question, QuestionStatus, UserResponse } from "@/types/exam";
 import { parseQuestionContent } from "@/lib/question-format";
+import { createClient } from "@/lib/supabase/client";
 import BrandLogo from "@/components/BrandLogo";
 
 interface ExamUIProps {
@@ -296,6 +297,195 @@ export default function ExamUI({
       window.removeEventListener("blur", handleWindowBlur);
     };
   }, [handleSecurityInfraction, triggerAutoSubmit]);
+
+  // 2B. Local In-Memory Movement & Covered-Camera Detection (ZERO images stored or uploaded)
+  useEffect(() => {
+    if (!hasStarted || !requireWebcam || webcamStatus !== "granted") return;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 48;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+
+    let prevGray: Uint8Array | null = null;
+    let lastWarnAt = 0;
+
+    const interval = setInterval(() => {
+      const videoEl = liveVideoRef.current;
+      if (
+        !videoEl ||
+        videoEl.readyState < 2 ||
+        isSubmittingRef.current ||
+        !hasStartedRef.current
+      ) {
+        return;
+      }
+
+      ctx.drawImage(videoEl, 0, 0, 64, 48);
+      const frame = ctx.getImageData(0, 0, 64, 48).data;
+      const totalPixels = 64 * 48;
+      const currGray = new Uint8Array(totalPixels);
+      let brightnessSum = 0;
+
+      for (let i = 0, p = 0; p < totalPixels; i += 4, p++) {
+        const g = (frame[i] * 77 + frame[i + 1] * 150 + frame[i + 2] * 29) >> 8;
+        currGray[p] = g;
+        brightnessSum += g;
+      }
+
+      const avgBrightness = brightnessSum / totalPixels;
+      const now = Date.now();
+
+      // Detect covered or blacked-out camera
+      if (avgBrightness < 12 && now - lastWarnAt > 12000) {
+        lastWarnAt = now;
+        prevGray = currGray;
+        handleSecurityInfraction("Camera appears covered or blocked");
+        return;
+      }
+
+      // Detect excessive physical movement compared to previous frame
+      if (prevGray) {
+        let changed = 0;
+        for (let p = 0; p < totalPixels; p++) {
+          if (Math.abs(currGray[p] - prevGray[p]) > 35) {
+            changed++;
+          }
+        }
+        const changeRatio = changed / totalPixels;
+        if (changeRatio > 0.32 && now - lastWarnAt > 12000) {
+          lastWarnAt = now;
+          handleSecurityInfraction("Excessive physical movement detected");
+        }
+      }
+
+      prevGray = currGray;
+    }, 1500);
+
+    return () => clearInterval(interval);
+  }, [hasStarted, requireWebcam, webcamStatus, handleSecurityInfraction]);
+
+  // 2C. Ephemeral WebRTC Live Stream Broadcaster (Peer-to-Peer to Super Admin only, zero storage)
+  useEffect(() => {
+    if (!hasStarted || !requireWebcam || webcamStatus !== "granted") return;
+    const stream = webcamStreamRef.current;
+    if (!stream) return;
+
+    const supabase = createClient();
+    const peers = new Map<string, RTCPeerConnection>();
+
+    const channel = supabase.channel("live-proctoring", {
+      config: { broadcast: { self: false } },
+    });
+
+    const announcePresence = () => {
+      if (isSubmittingRef.current) return;
+      channel.send({
+        type: "broadcast",
+        event: "student-active",
+        payload: {
+          userExamId,
+          examId,
+          examTitle,
+          candidateName,
+          candidateRollNumber,
+          timestamp: Date.now(),
+        },
+      });
+    };
+
+    channel
+      .on("broadcast", { event: "viewer-request" }, async ({ payload }) => {
+        if (!payload || payload.userExamId !== userExamId) return;
+        const viewerId = payload.viewerId as string;
+        if (!viewerId) return;
+
+        // Close any stale connection for this viewer
+        const oldPc = peers.get(viewerId);
+        if (oldPc) oldPc.close();
+
+        const pc = new RTCPeerConnection({
+          iceServers: [
+            { urls: "stun:stun.l.google.com:19302" },
+            { urls: "stun:stun1.l.google.com:19302" },
+          ],
+        });
+        peers.set(viewerId, pc);
+
+        stream.getVideoTracks().forEach((track) => {
+          pc.addTrack(track, stream);
+        });
+
+        pc.onicecandidate = (event) => {
+          if (event.candidate) {
+            channel.send({
+              type: "broadcast",
+              event: "webrtc-ice",
+              payload: {
+                targetId: viewerId,
+                fromId: userExamId,
+                candidate: event.candidate.toJSON(),
+              },
+            });
+          }
+        };
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+
+        channel.send({
+          type: "broadcast",
+          event: "webrtc-offer",
+          payload: {
+            viewerId,
+            userExamId,
+            sdp: pc.localDescription,
+          },
+        });
+      })
+      .on("broadcast", { event: "webrtc-answer" }, async ({ payload }) => {
+        if (!payload || payload.userExamId !== userExamId) return;
+        const pc = peers.get(payload.viewerId);
+        if (pc && payload.sdp) {
+          await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+        }
+      })
+      .on("broadcast", { event: "webrtc-ice" }, async ({ payload }) => {
+        if (!payload || payload.targetId !== userExamId) return;
+        const pc = peers.get(payload.fromId);
+        if (pc && payload.candidate) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
+          } catch {
+            // ignore late ice candidates
+          }
+        }
+      })
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          announcePresence();
+        }
+      });
+
+    const heartbeat = setInterval(announcePresence, 8000);
+
+    return () => {
+      clearInterval(heartbeat);
+      peers.forEach((pc) => pc.close());
+      peers.clear();
+      supabase.removeChannel(channel);
+    };
+  }, [
+    hasStarted,
+    requireWebcam,
+    webcamStatus,
+    userExamId,
+    examId,
+    examTitle,
+    candidateName,
+    candidateRollNumber,
+  ]);
 
   // 3. Countdown Timer (only runs once test has started)
   useEffect(() => {
