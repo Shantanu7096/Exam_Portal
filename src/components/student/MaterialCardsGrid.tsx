@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Eye,
   Download,
@@ -8,7 +8,10 @@ import {
   ExternalLink,
   FileText,
   Folder,
+  Printer,
+  Loader2,
 } from "lucide-react";
+import { markdownToStandaloneHtml } from "@/lib/markdown-renderer";
 
 export interface StudentMaterialDoc {
   name: string;
@@ -25,6 +28,34 @@ interface MaterialCardsGridProps {
   variant?: "syllabus" | "material";
 }
 
+function getFileType(name: string) {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
+  if (lower.endsWith(".md") || lower.endsWith(".markdown")) return "markdown";
+  if (lower.endsWith(".txt")) return "text";
+  if (
+    lower.endsWith(".png") ||
+    lower.endsWith(".jpg") ||
+    lower.endsWith(".jpeg") ||
+    lower.endsWith(".webp") ||
+    lower.endsWith(".gif") ||
+    lower.endsWith(".svg")
+  ) {
+    return "image";
+  }
+  if (
+    lower.endsWith(".doc") ||
+    lower.endsWith(".docx") ||
+    lower.endsWith(".ppt") ||
+    lower.endsWith(".pptx") ||
+    lower.endsWith(".xls") ||
+    lower.endsWith(".xlsx")
+  ) {
+    return "office";
+  }
+  return "pdf";
+}
+
 export default function MaterialCardsGrid({
   docs,
   folders = [],
@@ -32,17 +63,138 @@ export default function MaterialCardsGrid({
 }: MaterialCardsGridProps) {
   const [previewDoc, setPreviewDoc] = useState<StudentMaterialDoc | null>(null);
   const [activeFolder, setActiveFolder] = useState<string>("all");
+  const [renderedSrcDoc, setRenderedSrcDoc] = useState<string | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState<boolean>(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  const isSyllabus = variant === "syllabus";
+
+  const availableFolders = Array.from(
+    new Set([...folders, ...docs.map((d) => d.folder || "General")])
+  ).filter((f) => docs.some((d) => (d.folder || "General") === f));
+
+  const visibleDocs =
+    activeFolder === "all"
+      ? docs
+      : docs.filter((d) => (d.folder || "General") === activeFolder);
+
+  // Fetch & render HTML, Markdown, or TXT content as proper HTML srcDoc
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadTextDocument() {
+      if (!previewDoc) {
+        setRenderedSrcDoc(null);
+        setPreviewError(null);
+        return;
+      }
+
+      const kind = getFileType(previewDoc.name);
+      if (kind !== "html" && kind !== "markdown" && kind !== "text") {
+        setRenderedSrcDoc(null);
+        setPreviewError(null);
+        return;
+      }
+
+      try {
+        setLoadingPreview(true);
+        setPreviewError(null);
+        const res = await fetch(previewDoc.url);
+        if (!res.ok) {
+          throw new Error(`Failed to load document (${res.status})`);
+        }
+        const raw = await res.text();
+        if (cancelled) return;
+
+        if (kind === "html") {
+          setRenderedSrcDoc(raw);
+        } else if (kind === "markdown") {
+          setRenderedSrcDoc(markdownToStandaloneHtml(raw, previewDoc.name));
+        } else {
+          // Plain text formatted cleanly for reading & PDF printing
+          const escaped = raw
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+          setRenderedSrcDoc(
+            `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${previewDoc.name}</title><style>body{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;line-height:1.65;padding:32px;max-width:860px;margin:0 auto;color:#1e293b;background:#fff;}</style></head><body>${escaped}</body></html>`
+          );
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          setPreviewError(err?.message || "Unable to load document preview.");
+        }
+      } finally {
+        if (!cancelled) setLoadingPreview(false);
+      }
+    }
+
+    loadTextDocument();
+    return () => {
+      cancelled = true;
+    };
+  }, [previewDoc]);
+
+  const handleSaveAsPdf = () => {
+    if (!previewDoc) return;
+    const kind = getFileType(previewDoc.name);
+
+    // For HTML, Markdown, or Text rendered in srcDoc iframe, print the iframe directly
+    if (
+      (kind === "html" || kind === "markdown" || kind === "text") &&
+      iframeRef.current?.contentWindow
+    ) {
+      iframeRef.current.contentWindow.focus();
+      iframeRef.current.contentWindow.print();
+      return;
+    }
+
+    // For Images, create a temporary hidden print iframe so the user gets "Save as PDF"
+    if (kind === "image") {
+      const printFrame = document.createElement("iframe");
+      printFrame.style.position = "fixed";
+      printFrame.style.right = "0";
+      printFrame.style.bottom = "0";
+      printFrame.style.width = "0";
+      printFrame.style.height = "0";
+      printFrame.style.border = "0";
+      document.body.appendChild(printFrame);
+
+      const doc = printFrame.contentDocument || printFrame.contentWindow?.document;
+      if (doc) {
+        doc.open();
+        doc.write(`<!DOCTYPE html>
+<html>
+<head>
+  <title>${previewDoc.name}</title>
+  <style>
+    @page { margin: 12mm; }
+    body { margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: sans-serif; }
+    img { max-width: 100%; max-height: 95vh; object-fit: contain; }
+  </style>
+</head>
+<body>
+  <img src="${previewDoc.url}" onload="setTimeout(function(){ window.focus(); window.print(); }, 150);" />
+</body>
+</html>`);
+        doc.close();
+        setTimeout(() => {
+          if (document.body.contains(printFrame)) {
+            document.body.removeChild(printFrame);
+          }
+        }, 60000);
+      }
+      return;
+    }
+
+    // Fallback for PDFs or Office files
+    window.open(previewDoc.url, "_blank", "noopener,noreferrer");
+  };
 
   const getEmbedUrl = (doc: StudentMaterialDoc) => {
-    const lower = doc.name.toLowerCase();
-    if (
-      lower.endsWith(".doc") ||
-      lower.endsWith(".docx") ||
-      lower.endsWith(".ppt") ||
-      lower.endsWith(".pptx") ||
-      lower.endsWith(".xls") ||
-      lower.endsWith(".xlsx")
-    ) {
+    const kind = getFileType(doc.name);
+    if (kind === "office") {
       return `https://docs.google.com/gview?url=${encodeURIComponent(
         doc.url
       )}&embedded=true`;
@@ -50,30 +202,12 @@ export default function MaterialCardsGrid({
     return doc.url;
   };
 
-  const isImageFile = (name: string) => {
-    const lower = name.toLowerCase();
-    return (
-      lower.endsWith(".png") ||
-      lower.endsWith(".jpg") ||
-      lower.endsWith(".jpeg") ||
-      lower.endsWith(".webp") ||
-      lower.endsWith(".gif")
-    );
-  };
-
-  const isSyllabus = variant === "syllabus";
-
-  const availableFolders = Array.from(
-    new Set([
-      ...folders,
-      ...docs.map((d) => d.folder || "General"),
-    ])
-  ).filter((f) => docs.some((d) => (d.folder || "General") === f));
-
-  const visibleDocs =
-    activeFolder === "all"
-      ? docs
-      : docs.filter((d) => (d.folder || "General") === activeFolder);
+  const previewKind = previewDoc ? getFileType(previewDoc.name) : null;
+  const supportsSaveAsPdf =
+    previewKind === "html" ||
+    previewKind === "markdown" ||
+    previewKind === "text" ||
+    previewKind === "image";
 
   return (
     <>
@@ -187,7 +321,7 @@ export default function MaterialCardsGrid({
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-100 transition"
-                  title="Download file"
+                  title="Download original file"
                 >
                   <Download className="w-3.5 h-3.5" />
                 </a>
@@ -218,6 +352,19 @@ export default function MaterialCardsGrid({
               </div>
 
               <div className="flex items-center space-x-2 shrink-0">
+                {supportsSaveAsPdf && (
+                  <button
+                    type="button"
+                    onClick={handleSaveAsPdf}
+                    disabled={loadingPreview}
+                    className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold transition shadow"
+                    title="Print or Save as PDF"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Save as PDF</span>
+                  </button>
+                )}
+
                 <a
                   href={previewDoc.url}
                   target="_blank"
@@ -252,11 +399,38 @@ export default function MaterialCardsGrid({
 
             {/* Modal Body */}
             <div className="flex-1 bg-slate-100 overflow-hidden flex items-center justify-center">
-              {isImageFile(previewDoc.name) ? (
+              {loadingPreview ? (
+                <div className="flex items-center space-x-2 text-sm text-slate-600 font-medium">
+                  <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+                  <span>Rendering document...</span>
+                </div>
+              ) : previewError ? (
+                <div className="text-center p-6 text-rose-600 text-sm">
+                  <p className="font-semibold mb-2">{previewError}</p>
+                  <a
+                    href={previewDoc.url}
+                    download={previewDoc.name}
+                    className="text-blue-600 underline text-xs"
+                  >
+                    Download file instead
+                  </a>
+                </div>
+              ) : previewKind === "image" ? (
                 <img
                   src={previewDoc.url}
                   alt={previewDoc.name}
                   className="max-h-full max-w-full object-contain p-4"
+                />
+              ) : (previewKind === "html" ||
+                  previewKind === "markdown" ||
+                  previewKind === "text") &&
+                renderedSrcDoc !== null ? (
+                <iframe
+                  ref={iframeRef}
+                  srcDoc={renderedSrcDoc}
+                  sandbox="allow-scripts allow-same-origin allow-modals"
+                  title={previewDoc.name}
+                  className="w-full h-full border-0 bg-white"
                 />
               ) : (
                 <iframe
