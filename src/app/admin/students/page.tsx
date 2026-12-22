@@ -1,5 +1,6 @@
 import React from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import StudentManagementClient from "@/components/admin/StudentManagementClient";
 
 export const dynamic = "force-dynamic";
@@ -8,8 +9,23 @@ export const fetchCache = "force-no-store";
 
 export default async function StudentManagementPage() {
   let students: any[] = [];
+  let isSuperAdmin = false;
 
   try {
+    const serverSupabase = await createClient();
+    const {
+      data: { user },
+    } = await serverSupabase.auth.getUser();
+
+    const superAdminEmail = (
+      process.env.SUPER_ADMIN_EMAIL || "admin@exam.com"
+    )
+      .trim()
+      .toLowerCase();
+    isSuperAdmin =
+      Boolean(user?.email) &&
+      user!.email!.trim().toLowerCase() === superAdminEmail;
+
     const supabase = createAdminClient();
     const { data, error } = await supabase
       .from("profiles")
@@ -30,5 +46,10 @@ export default async function StudentManagementPage() {
     console.error("Student management server fetch error:", err);
   }
 
-  return <StudentManagementClient initialStudents={students} />;
+  return (
+    <StudentManagementClient
+      initialStudents={students}
+      isSuperAdmin={isSuperAdmin}
+    />
+  );
 }

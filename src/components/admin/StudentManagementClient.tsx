@@ -2,17 +2,20 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Plus, RefreshCw, AlertCircle, ShieldCheck } from "lucide-react";
+import { Plus, RefreshCw, AlertCircle, ShieldCheck, Trash2 } from "lucide-react";
 
 interface StudentManagementClientProps {
   initialStudents: any[];
+  isSuperAdmin?: boolean;
 }
 
 export default function StudentManagementClient({
   initialStudents,
+  isSuperAdmin = false,
 }: StudentManagementClientProps) {
   const [students, setStudents] = useState<any[]>(initialStudents);
   const [loading, setLoading] = useState<boolean>(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
 
@@ -78,6 +81,31 @@ export default function StudentManagementClient({
       }
     } catch (e: any) {
       alert("Error: " + e.message);
+    }
+  };
+
+  const handleRemoveStudent = async (studentId: string, fullName: string) => {
+    const confirmed = window.confirm(
+      `Remove candidate "${fullName}"? This deletes their profile, exam attempts, and login account.`
+    );
+    if (!confirmed) return;
+
+    try {
+      setDeletingId(studentId);
+      const res = await fetch(
+        `/api/admin/students?studentId=${encodeURIComponent(studentId)}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to remove candidate.");
+        return;
+      }
+      setStudents((prev) => prev.filter((s) => s.id !== studentId));
+    } catch (e: any) {
+      alert("Error: " + e.message);
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -200,9 +228,24 @@ export default function StudentManagementClient({
                       )}
                     </td>
                     <td className="py-3.5 px-6 text-right">
-                      <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded border border-emerald-200">
-                        Active
-                      </span>
+                      <div className="inline-flex items-center space-x-2">
+                        <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded border border-emerald-200">
+                          Active
+                        </span>
+                        {isSuperAdmin && student.role !== "admin" && (
+                          <button
+                            type="button"
+                            disabled={deletingId === student.id}
+                            onClick={() =>
+                              handleRemoveStudent(student.id, student.full_name)
+                            }
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition disabled:opacity-40"
+                            title="Remove Candidate"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))

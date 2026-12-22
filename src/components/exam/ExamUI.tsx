@@ -462,6 +462,13 @@ export default function ExamUI({
           }
         }
       })
+      .on("broadcast", { event: "admin-warning" }, ({ payload }) => {
+        if (!payload || payload.userExamId !== userExamId) return;
+        handleSecurityInfraction(
+          payload.message ||
+            "Proctor Warning: Suspicious movement or activity detected."
+        );
+      })
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
           announcePresence();

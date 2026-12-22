@@ -31,6 +31,8 @@ export default function SuperAdminLiveProctoringPage() {
   >({});
   const [watchingId, setWatchingId] = useState<string | null>(null);
   const [streamConnected, setStreamConnected] = useState(false);
+  const [warningText, setWarningText] = useState("");
+  const [warningSentNotice, setWarningSentNotice] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
@@ -221,6 +223,25 @@ export default function SuperAdminLiveProctoringPage() {
     setWatchingId(null);
   };
 
+  const sendWarningToCandidate = (
+    userExamId: string,
+    candidateName: string,
+    message: string
+  ) => {
+    if (!channelRef.current || !message.trim()) return;
+    channelRef.current.send({
+      type: "broadcast",
+      event: "admin-warning",
+      payload: {
+        userExamId,
+        message: message.trim(),
+      },
+    });
+    setWarningSentNotice(`Warning sent to ${candidateName}: "${message.trim()}"`);
+    setWarningText("");
+    setTimeout(() => setWarningSentNotice(null), 4000);
+  };
+
   if (authStatus === "checking") {
     return (
       <div className="py-20 text-center text-slate-500 flex items-center justify-center space-x-2">
@@ -314,6 +335,69 @@ export default function SuperAdminLiveProctoringPage() {
               </div>
             )}
           </div>
+
+          {watchingStudent && (
+            <div className="p-4 bg-slate-900 border-t border-slate-800 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider mr-1">
+                  Send Warning:
+                </span>
+                {[
+                  "Excessive movement detected — stay centered",
+                  "Please keep your eyes on the screen",
+                  "Camera view obstructed",
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() =>
+                      sendWarningToCandidate(
+                        watchingStudent.userExamId,
+                        watchingStudent.candidateName,
+                        preset
+                      )
+                    }
+                    className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 rounded text-[11px] font-semibold transition"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  sendWarningToCandidate(
+                    watchingStudent.userExamId,
+                    watchingStudent.candidateName,
+                    warningText
+                  );
+                }}
+                className="flex items-center space-x-2"
+              >
+                <input
+                  type="text"
+                  value={warningText}
+                  onChange={(e) => setWarningText(e.target.value)}
+                  placeholder={`Type custom warning for ${watchingStudent.candidateName}...`}
+                  className="flex-1 px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white placeholder-slate-500 outline-none focus:border-amber-500"
+                />
+                <button
+                  type="submit"
+                  disabled={!warningText.trim()}
+                  className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-bold text-xs rounded-lg transition"
+                >
+                  Send Warning
+                </button>
+              </form>
+
+              {warningSentNotice && (
+                <p className="text-[11px] text-emerald-400 font-medium">
+                  {warningSentNotice}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Active Candidates List (5 cols) */}

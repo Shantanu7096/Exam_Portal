@@ -83,3 +83,68 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
+
+export async function DELETE(req: NextRequest) {
+  const { user, errorResponse } = await requireAdmin();
+  if (errorResponse) return errorResponse;
+
+  const superAdminEmail = (
+    process.env.SUPER_ADMIN_EMAIL || "admin@exam.com"
+  )
+    .trim()
+    .toLowerCase();
+
+  if ((user?.email || "").trim().toLowerCase() !== superAdminEmail) {
+    return NextResponse.json(
+      { error: "Forbidden: Only the Super Administrator can remove students." },
+      { status: 403 }
+    );
+  }
+
+  try {
+    const { searchParams } = new URL(req.url);
+    const studentId = searchParams.get("studentId");
+
+    if (!studentId) {
+      return NextResponse.json(
+        { error: "studentId is required" },
+        { status: 400 }
+      );
+    }
+
+    const supabase = createAdminClient();
+
+    // 1. Delete exam sessions for this student (cascades or cleans up)
+    const { data: userExams } = await supabase
+      .from("user_exams")
+      .select("id")
+      .eq("user_id", studentId);
+
+    if (userExams && userExams.length > 0) {
+      const ueIds = userExams.map((ue) => ue.id);
+      await supabase.from("responses").delete().in("user_exam_id", ueIds);
+      await supabase.from("user_exams").delete().eq("user_id", studentId);
+    }
+
+    // 2. Delete profile row (only if role === 'student')
+    const { error: profErr } = await supabase
+      .from("profiles")
+      .delete()
+      .eq("id", studentId)
+      .eq("role", "student");
+
+    if (profErr) {
+      return NextResponse.json({ error: profErr.message }, { status: 500 });
+    }
+
+    // 3. Delete Supabase Auth user if present
+    await supabase.auth.admin.deleteUser(studentId).catch(() => {});
+
+    return NextResponse.json({ success: true, message: "Student removed" });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err.message || "Failed to remove student" },
+      { status: 500 }
+    );
+  }
+}
