@@ -97,6 +97,57 @@ const TOPIC_URL_MAP: Array<{ keywords: string[]; url: string }> = [
   },
 ];
 
+const GFG_TOPIC_MAP: Array<{ keywords: string[]; url: string }> = [
+  {
+    keywords: ["time and work", "work", "pipes", "cistern"],
+    url: "https://www.geeksforgeeks.org/time-and-work-aptitude-questions/",
+  },
+  {
+    keywords: ["percentage", "percent"],
+    url: "https://www.geeksforgeeks.org/percentage-aptitude-questions/",
+  },
+  {
+    keywords: ["profit", "loss"],
+    url: "https://www.geeksforgeeks.org/profit-and-loss-aptitude-questions/",
+  },
+  {
+    keywords: ["ratio", "proportion"],
+    url: "https://www.geeksforgeeks.org/ratio-and-proportion-aptitude-questions/",
+  },
+  {
+    keywords: ["array", "string"],
+    url: "https://www.geeksforgeeks.org/top-50-array-coding-problems-for-interviews/",
+  },
+  {
+    keywords: ["dynamic programming", "dp"],
+    url: "https://www.geeksforgeeks.org/top-20-dynamic-programming-interview-questions/",
+  },
+  {
+    keywords: ["tree", "graph"],
+    url: "https://www.geeksforgeeks.org/top-50-tree-coding-problems-for-interviews/",
+  },
+  {
+    keywords: ["sort", "search"],
+    url: "https://www.geeksforgeeks.org/searching-algorithms/",
+  },
+  {
+    keywords: ["recursion", "backtracking"],
+    url: "https://www.geeksforgeeks.org/recursion-practice-problems-solutions/",
+  },
+  {
+    keywords: ["dbms", "sql"],
+    url: "https://www.geeksforgeeks.org/commonly-asked-dbms-interview-questions/",
+  },
+  {
+    keywords: ["operating system", "os"],
+    url: "https://www.geeksforgeeks.org/operating-systems-interview-questions/",
+  },
+  {
+    keywords: ["network"],
+    url: "https://www.geeksforgeeks.org/computer-network-interview-questions/",
+  },
+];
+
 function stripHtmlToText(html: string): string {
   return html
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
@@ -114,44 +165,12 @@ function stripHtmlToText(html: string): string {
     .trim();
 }
 
-/**
- * Fetches topic-relevant reference questions, answers, and explanations from IndiaBIX
- * as supplemental grounding for AI practice test generation.
- */
-export async function fetchIndiaBixReference(
-  category: string,
-  topic: string
-): Promise<string> {
-  const combined = `${category} ${topic}`.toLowerCase();
-
-  let targetUrl = "";
-  for (const entry of TOPIC_URL_MAP) {
-    if (entry.keywords.some((kw) => combined.includes(kw))) {
-      targetUrl = entry.url;
-      break;
-    }
-  }
-
-  if (!targetUrl) {
-    const slug = topic
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "");
-    if (!slug) return "";
-    if (combined.includes("verbal") || combined.includes("english")) {
-      targetUrl = `https://www.indiabix.com/verbal-ability/${slug}/`;
-    } else if (combined.includes("reason")) {
-      targetUrl = `https://www.indiabix.com/logical-reasoning/${slug}/`;
-    } else {
-      targetUrl = `https://www.indiabix.com/aptitude/${slug}/`;
-    }
-  }
-
+async function fetchCleanPageText(url: string): Promise<string> {
+  if (!url) return "";
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(targetUrl, {
+    const res = await fetch(url, {
       signal: controller.signal,
       headers: {
         "User-Agent":
@@ -166,8 +185,73 @@ export async function fetchIndiaBixReference(
     const text = stripHtmlToText(html);
     if (!text || text.length < 200) return "";
 
-    return `Source: ${targetUrl}\n${text.slice(0, 12000)}`;
+    return `Source: ${url}\n${text.slice(0, 9000)}`;
   } catch {
     return "";
   }
+}
+
+/**
+ * Fetches topic-relevant reference questions, answers, and explanations from
+ * IndiaBIX first, falling back to GeeksforGeeks / Sanfoundry if needed.
+ */
+export async function fetchIndiaBixReference(
+  category: string,
+  topic: string
+): Promise<string> {
+  const combined = `${category} ${topic}`.toLowerCase();
+  const slug = topic
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+  // 1. Try IndiaBIX first (for non-coding subjects)
+  let indiaBixUrl = "";
+  if (category !== "Coding") {
+    for (const entry of TOPIC_URL_MAP) {
+      if (entry.keywords.some((kw) => combined.includes(kw))) {
+        indiaBixUrl = entry.url;
+        break;
+      }
+    }
+    if (!indiaBixUrl && slug) {
+      if (combined.includes("verbal") || combined.includes("english")) {
+        indiaBixUrl = `https://www.indiabix.com/verbal-ability/${slug}/`;
+      } else if (combined.includes("reason")) {
+        indiaBixUrl = `https://www.indiabix.com/logical-reasoning/${slug}/`;
+      } else {
+        indiaBixUrl = `https://www.indiabix.com/aptitude/${slug}/`;
+      }
+    }
+  }
+
+  const indiaBixText = await fetchCleanPageText(indiaBixUrl);
+  if (indiaBixText.length >= 1500) {
+    return indiaBixText;
+  }
+
+  // 2. Fallback / supplement from GeeksforGeeks (especially for Coding or when IndiaBIX lacks the topic)
+  let gfgUrl = "";
+  for (const entry of GFG_TOPIC_MAP) {
+    if (entry.keywords.some((kw) => combined.includes(kw))) {
+      gfgUrl = entry.url;
+      break;
+    }
+  }
+  if (!gfgUrl && slug) {
+    gfgUrl = `https://www.geeksforgeeks.org/${slug}/`;
+  }
+
+  const gfgText = await fetchCleanPageText(gfgUrl);
+
+  // 3. Also try Sanfoundry if still short
+  let sanfoundryText = "";
+  if (!indiaBixText && !gfgText && slug) {
+    sanfoundryText = await fetchCleanPageText(
+      `https://www.sanfoundry.com/${slug}-questions-answers/`
+    );
+  }
+
+  return [indiaBixText, gfgText, sanfoundryText].filter(Boolean).join("\n\n");
 }

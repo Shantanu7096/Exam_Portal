@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { listStudyMaterialsAndFolders } from "@/lib/study-materials";
 import { generateStudentPracticeQuestions } from "@/lib/gemini";
-import { formatQuestionWithImage } from "@/lib/question-format";
+import { formatQuestionWithImage, parseQuestionContent } from "@/lib/question-format";
 import { fetchIndiaBixReference } from "@/lib/indiabix";
 
 export const dynamic = "force-dynamic";
@@ -57,7 +57,6 @@ export async function POST(req: NextRequest) {
       selectionMode = "time",
       timeMinutes = 10,
       questionCount = 10,
-      codingMinutesPerQ = 30,
       materialStoragePath = "",
     } = body || {};
 
@@ -75,18 +74,9 @@ export async function POST(req: NextRequest) {
     let finalCount = 10;
 
     if (isCoding) {
-      // Coding: minimum 30 min to maximum 60 min per coding question
-      const minsPerQ = Math.max(
-        30,
-        Math.min(60, Number(codingMinutesPerQ) || 30)
-      );
-      if (selectionMode === "time") {
-        finalDuration = Math.max(30, Math.min(180, Number(timeMinutes) || 30));
-        finalCount = Math.max(1, Math.floor(finalDuration / minsPerQ));
-      } else {
-        finalCount = Math.max(1, Math.min(4, Number(questionCount) || 1));
-        finalDuration = finalCount * minsPerQ;
-      }
+      // Coding: student selects question count only, fixed 1 hour (60 mins) per coding question
+      finalCount = Math.max(1, Math.min(4, Number(questionCount) || 1));
+      finalDuration = finalCount * 60;
     } else {
       // Aptitude, Verbal, English, Reasoning, Technical MCQ: 1 min per question
       if (selectionMode === "time") {
@@ -103,16 +93,38 @@ export async function POST(req: NextRequest) {
     let referenceMimeType: string | undefined;
     let referenceText: string | undefined;
 
-    // Automatically match the best reference book / notes from study-materials + fetch IndiaBIX
-    const [{ materials }, webReferenceText] = await Promise.all([
+    // Automatically match the best reference book / notes from study-materials,
+    // fetch IndiaBIX/GeeksforGeeks/Sanfoundry, and load student's past practice questions to avoid repeats
+    const [{ materials }, webReferenceText, pastExamsRes] = await Promise.all([
       listStudyMaterialsAndFolders(adminClient).catch(() => ({
         folders: [],
         materials: [],
       })),
-      isCoding
-        ? Promise.resolve("")
-        : fetchIndiaBixReference(category, cleanTopic).catch(() => ""),
+      fetchIndiaBixReference(category, cleanTopic).catch(() => ""),
+      adminClient
+        .from("exams")
+        .select("id")
+        .eq("created_by", user.id)
+        .eq("type", "practice")
+        .order("created_at", { ascending: false })
+        .limit(15),
     ]);
+
+    let previousQuestions: string[] = [];
+    const pastExamIds = (pastExamsRes.data || []).map((e: any) => e.id);
+    if (pastExamIds.length > 0) {
+      const { data: pastQs } = await adminClient
+        .from("questions")
+        .select("question_text")
+        .in("exam_id", pastExamIds)
+        .limit(60);
+
+      previousQuestions = (pastQs || [])
+        .map((q: any) =>
+          parseQuestionContent(q.question_text).text.slice(0, 140).trim()
+        )
+        .filter(Boolean);
+    }
 
     let autoMatchedPath = materialStoragePath || "";
     if (!autoMatchedPath && materials.length > 0) {
@@ -178,6 +190,7 @@ export async function POST(req: NextRequest) {
       referenceMimeType,
       referenceText,
       webReferenceText,
+      previousQuestions,
     });
 
     if (!generated || generated.length === 0) {

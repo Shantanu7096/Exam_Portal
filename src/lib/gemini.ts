@@ -180,6 +180,7 @@ export async function generateStudentPracticeQuestions({
   referenceMimeType,
   referenceText,
   webReferenceText,
+  previousQuestions = [],
 }: {
   category: string;
   topic: string;
@@ -189,6 +190,7 @@ export async function generateStudentPracticeQuestions({
   referenceMimeType?: string;
   referenceText?: string;
   webReferenceText?: string;
+  previousQuestions?: string[];
 }): Promise<GeneratedQuestionItem[]> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey.includes("Dummy") || apiKey === "") {
@@ -202,7 +204,7 @@ export async function generateStudentPracticeQuestions({
     model: "gemini-1.5-flash",
     generationConfig: {
       responseMimeType: "application/json",
-      temperature: 0.25,
+      temperature: previousQuestions.length > 0 ? 0.45 : 0.25,
     },
   });
 
@@ -234,16 +236,31 @@ MODE: TIMED MCQ PRACTICE (${questionCount} MCQ(s))
   }
   if (webReferenceText) {
     sourceParts.push(
-      `WEB REFERENCE (IndiaBIX — https://www.indiabix.com/):\n${webReferenceText.slice(0, 10000)}`
+      `WEB REFERENCES (IndiaBIX / GeeksforGeeks / Sanfoundry):\n${webReferenceText.slice(0, 12000)}`
     );
   }
   if (sourceParts.length === 0) {
     sourceParts.push(
-      "Generate exam-standard questions (matching IndiaBIX / campus placement standards) with verified answers and step-by-step solutions."
+      "Generate exam-standard questions (matching IndiaBIX / GeeksforGeeks / campus placement standards) with verified answers and step-by-step solutions."
+    );
+  } else {
+    sourceParts.push(
+      "If the provided books or web pages do not have enough unique questions to reach the requested count, generate additional fresh, original exam-standard questions on the same topic."
     );
   }
 
-  const referenceNote = sourceParts.join("\n\n");
+  const crossTopicRule =
+    "\nCROSS-TOPIC MIXUPS: Include both pure topic questions AND realistic combined-concept questions where relevant (for example, a question combining Percentages and Ratios is valid under either Percentage or Ratio practice tests).";
+
+  const noRepeatRule =
+    previousQuestions.length > 0
+      ? `\nNO-REPEAT RULE (CRITICAL): The student has ALREADY solved the questions listed below in earlier practice tests. You MUST NOT repeat, copy, or slightly rephrase ANY of these. Every question in this test must be completely new and distinct:\n${previousQuestions
+          .slice(0, 60)
+          .map((q, idx) => `${idx + 1}. ${q}`)
+          .join("\n")}`
+      : "";
+
+  const referenceNote = sourceParts.join("\n\n") + crossTopicRule + noRepeatRule;
 
   const prompt = `
 You are an expert placement & competitive exam question generator.
