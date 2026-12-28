@@ -179,6 +179,7 @@ export async function generateStudentPracticeQuestions({
   referenceBase64,
   referenceMimeType,
   referenceText,
+  webReferenceText,
 }: {
   category: string;
   topic: string;
@@ -187,6 +188,7 @@ export async function generateStudentPracticeQuestions({
   referenceBase64?: string;
   referenceMimeType?: string;
   referenceText?: string;
+  webReferenceText?: string;
 }): Promise<GeneratedQuestionItem[]> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey.includes("Dummy") || apiKey === "") {
@@ -210,20 +212,38 @@ MODE: CODING ASSESSMENT (${questionCount} coding problem(s))
 1. Generate EXACTLY ${questionCount} coding implementation problem(s) on "${topic}" (${category}).
 2. Each problem MUST include: clear problem statement, Input Format, Output Format, Constraints, and 1-2 Sample Input/Output examples.
 3. Set "type": "essay" and "options": [].
-4. Set "correct_answer" to a clean, optimal reference solution (Python/C++/Java) and approach summary.
+4. Set "correct_answer" to a clean, verified optimal reference solution (Python/C++/Java) and approach summary.
 5. Set "explanation" to a clear step-by-step algorithm walkthrough with Time & Space complexity.`
     : `
 MODE: TIMED MCQ PRACTICE (${questionCount} MCQ(s))
 1. Generate EXACTLY ${questionCount} multiple-choice questions strictly on "${topic}" (${category}).
 2. Every question MUST have "type": "mcq" and EXACTLY 4 options in "options".
-3. Set "correct_answer" to the EXACT string matching one of the 4 options.
-4. Set "explanation" to a clear step-by-step solution (formulas, shortcuts, or reasoning).`;
+3. ACCURACY CHECK: Solve and double-check every calculation/logic step before finalizing. "correct_answer" MUST be 100% mathematically/factually accurate and MUST match one of the 4 "options" verbatim.
+4. EXPLANATION: Always include a clear, step-by-step "explanation" (using the book's or IndiaBIX's formula/solution method) so the student sees the complete solution after the test.`;
 
-  const referenceNote = referenceBase64
-    ? "Use the attached reference book / study material document as your primary source for this topic. If the document has an answer key at the end, respect it."
-    : referenceText
-    ? `Use the following reference material as your primary source:\n${referenceText.slice(0, 25000)}`
-    : "Generate original, exam-standard questions tailored to this topic.";
+  const sourceParts: string[] = [];
+  if (referenceBase64) {
+    sourceParts.push(
+      "PRIMARY RESOURCE (Attached Reference Book/Notes): Use the attached PDF/document as your primary source. If the answers or explanations appear anywhere else in the book (such as at the end/last pages), look them up and use the exact verified answer and book explanation."
+    );
+  }
+  if (referenceText) {
+    sourceParts.push(
+      `PRIMARY RESOURCE (Uploaded Study Notes):\n${referenceText.slice(0, 18000)}`
+    );
+  }
+  if (webReferenceText) {
+    sourceParts.push(
+      `WEB REFERENCE (IndiaBIX — https://www.indiabix.com/):\n${webReferenceText.slice(0, 10000)}`
+    );
+  }
+  if (sourceParts.length === 0) {
+    sourceParts.push(
+      "Generate exam-standard questions (matching IndiaBIX / campus placement standards) with verified answers and step-by-step solutions."
+    );
+  }
+
+  const referenceNote = sourceParts.join("\n\n");
 
   const prompt = `
 You are an expert placement & competitive exam question generator.

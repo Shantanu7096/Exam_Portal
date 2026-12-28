@@ -699,15 +699,41 @@ export default function ExamQuestionEditorPage() {
                     {savingBatch ? "Adding All..." : "Add All to Exam"}
                   </button>
                 </div>
-                <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
+                <div className="max-h-72 overflow-y-auto space-y-2.5 pr-1">
                   {extractedBatch.map((item, i) => (
                     <div
                       key={i}
-                      className="p-2 bg-slate-50 border border-slate-200 rounded text-[11px] space-y-1"
+                      className="p-2.5 bg-slate-50 border border-slate-200 rounded text-[11px] space-y-1.5"
                     >
-                      <p className="font-semibold text-slate-800 line-clamp-2">
+                      <p className="font-semibold text-slate-800 line-clamp-3">
                         {i + 1}. {item.question_text}
                       </p>
+                      {item.type === "mcq" && item.options?.length > 0 && (
+                        <div className="grid grid-cols-2 gap-1 text-[10px]">
+                          {item.options.map((opt, oIdx) => {
+                            const isAns =
+                              opt.trim().toLowerCase() ===
+                              (item.correct_answer || "").trim().toLowerCase();
+                            return (
+                              <span
+                                key={oIdx}
+                                className={`px-1.5 py-0.5 rounded border truncate ${
+                                  isAns
+                                    ? "bg-emerald-50 border-emerald-300 text-emerald-800 font-bold"
+                                    : "bg-white border-slate-200 text-slate-600"
+                                }`}
+                              >
+                                {opt} {isAns ? "✓" : ""}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {item.explanation && (
+                        <p className="text-[10px] text-indigo-800 bg-indigo-50 border border-indigo-100 rounded p-1.5 line-clamp-2">
+                          <strong>Explanation:</strong> {item.explanation}
+                        </p>
+                      )}
                       <button
                         type="button"
                         onClick={() => loadQuestionIntoForm(item)}

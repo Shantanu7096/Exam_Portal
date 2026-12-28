@@ -1,28 +1,18 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Sparkles,
   Clock,
   HelpCircle,
-  BookOpen,
   Play,
   ArrowLeft,
   Loader2,
   Code2,
   Calculator,
 } from "lucide-react";
-
-interface ReferenceMaterial {
-  id: string;
-  name: string;
-  storagePath: string;
-  folder: string;
-  category: string;
-  size: string;
-}
 
 const CATEGORIES: Record<string, string[]> = {
   "Quantitative Aptitude": [
@@ -73,30 +63,9 @@ export default function StudentPracticeBuilderPage() {
   const [timeMinutes, setTimeMinutes] = useState<number>(10);
   const [questionCount, setQuestionCount] = useState<number>(10);
   const [codingMinutesPerQ, setCodingMinutesPerQ] = useState<number>(30);
-
-  const [materials, setMaterials] = useState<ReferenceMaterial[]>([]);
-  const [selectedMaterialPath, setSelectedMaterialPath] = useState<string>("");
-  const [loadingMaterials, setLoadingMaterials] = useState<boolean>(true);
   const [generating, setGenerating] = useState<boolean>(false);
 
   const isCoding = category === "Coding";
-
-  useEffect(() => {
-    async function loadMaterials() {
-      try {
-        const res = await fetch("/api/student/practice", { cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          setMaterials(data.materials || []);
-        }
-      } catch (e) {
-        console.error("Failed to load reference books:", e);
-      } finally {
-        setLoadingMaterials(false);
-      }
-    }
-    loadMaterials();
-  }, []);
 
   // Adjust defaults smoothly when switching between Coding and MCQ categories
   const handleCategoryChange = (nextCategory: string) => {
@@ -151,7 +120,6 @@ export default function StudentPracticeBuilderPage() {
           timeMinutes,
           questionCount,
           codingMinutesPerQ,
-          materialStoragePath: selectedMaterialPath,
         }),
       });
 
@@ -192,8 +160,9 @@ export default function StudentPracticeBuilderPage() {
               AI Custom Practice Test
             </h1>
             <p className="text-xs sm:text-sm text-slate-500">
-              Pick a topic, optionally use your dashboard reference books, and
-              choose by time or question count.
+              Enter a topic and select time or question count. AI automatically
+              sources questions from portal books &amp; IndiaBIX with step-by-step
+              solutions after you finish.
             </p>
           </div>
         </div>
@@ -262,36 +231,11 @@ export default function StudentPracticeBuilderPage() {
           />
         </div>
 
-        {/* 3. Reference Book from Dashboard */}
-        <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2 flex items-center space-x-1.5">
-            <BookOpen className="w-3.5 h-3.5 text-amber-600" />
-            <span>3. Reference Book / Study Material (Optional)</span>
-          </label>
-          <select
-            value={selectedMaterialPath}
-            onChange={(e) => setSelectedMaterialPath(e.target.value)}
-            disabled={loadingMaterials}
-            className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none"
-          >
-            <option value="">
-              {loadingMaterials
-                ? "Loading study materials..."
-                : "Auto — Use Gemini AI Topic Knowledge (No specific book)"}
-            </option>
-            {materials.map((m) => (
-              <option key={m.storagePath} value={m.storagePath}>
-                [{m.folder}] {m.name} ({m.category})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* 4. Select by Time OR Number of Questions */}
+        {/* 3. Select by Time OR Number of Questions */}
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
-              4. Configure by Time or Questions
+              3. Configure by Time or Questions
             </label>
             <div className="inline-flex rounded-lg bg-slate-200 p-1">
               <button

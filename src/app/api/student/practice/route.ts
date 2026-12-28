@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { listStudyMaterialsAndFolders } from "@/lib/study-materials";
 import { generateStudentPracticeQuestions } from "@/lib/gemini";
 import { formatQuestionWithImage } from "@/lib/question-format";
+import { fetchIndiaBixReference } from "@/lib/indiabix";
 
 export const dynamic = "force-dynamic";
 
@@ -102,13 +103,52 @@ export async function POST(req: NextRequest) {
     let referenceMimeType: string | undefined;
     let referenceText: string | undefined;
 
-    if (materialStoragePath && typeof materialStoragePath === "string") {
+    // Automatically match the best reference book / notes from study-materials + fetch IndiaBIX
+    const [{ materials }, webReferenceText] = await Promise.all([
+      listStudyMaterialsAndFolders(adminClient).catch(() => ({
+        folders: [],
+        materials: [],
+      })),
+      isCoding
+        ? Promise.resolve("")
+        : fetchIndiaBixReference(category, cleanTopic).catch(() => ""),
+    ]);
+
+    let autoMatchedPath = materialStoragePath || "";
+    if (!autoMatchedPath && materials.length > 0) {
+      const topicTokens = `${category} ${cleanTopic}`
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((t) => t.length >= 3);
+
+      let bestScore = 0;
+      let bestPath = "";
+      for (const m of materials) {
+        const hay = `${m.name} ${m.folder} ${m.category}`.toLowerCase();
+        let score = 0;
+        for (const tok of topicTokens) {
+          if (hay.includes(tok)) score += 2;
+        }
+        if (m.category === "Reference Book" || m.category === "Question Bank") {
+          score += 1;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestPath = m.storagePath;
+        }
+      }
+      if (bestScore >= 2) {
+        autoMatchedPath = bestPath;
+      }
+    }
+
+    if (autoMatchedPath && typeof autoMatchedPath === "string") {
       const { data: blobData, error: dlErr } = await adminClient.storage
         .from("study-materials")
-        .download(materialStoragePath);
+        .download(autoMatchedPath);
 
       if (!dlErr && blobData) {
-        const lower = materialStoragePath.toLowerCase();
+        const lower = autoMatchedPath.toLowerCase();
         if (
           lower.endsWith(".txt") ||
           lower.endsWith(".md") ||
@@ -117,11 +157,14 @@ export async function POST(req: NextRequest) {
         ) {
           referenceText = await blobData.text();
         } else {
-          const buf = Buffer.from(await blobData.arrayBuffer());
-          referenceBase64 = buf.toString("base64");
-          referenceMimeType = lower.endsWith(".pdf")
-            ? "application/pdf"
-            : blobData.type || "application/pdf";
+          // Keep under ~18MB for Gemini inlineData
+          if (blobData.size <= 18 * 1024 * 1024) {
+            const buf = Buffer.from(await blobData.arrayBuffer());
+            referenceBase64 = buf.toString("base64");
+            referenceMimeType = lower.endsWith(".pdf")
+              ? "application/pdf"
+              : blobData.type || "application/pdf";
+          }
         }
       }
     }
@@ -134,6 +177,7 @@ export async function POST(req: NextRequest) {
       referenceBase64,
       referenceMimeType,
       referenceText,
+      webReferenceText,
     });
 
     if (!generated || generated.length === 0) {
