@@ -232,7 +232,7 @@ export default function StudentManagementClient({
                         <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded border border-emerald-200">
                           Active
                         </span>
-                        {isSuperAdmin && student.role !== "admin" && (
+                        {student.role !== "admin" && (
                           <button
                             type="button"
                             disabled={deletingId === student.id}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { sendNewStudentRegistrationEmail } from "@/lib/email";
 
 export async function POST(req: NextRequest) {
   try {
@@ -39,7 +40,16 @@ export async function POST(req: NextRequest) {
       });
 
     if (authError) {
-      return NextResponse.json({ error: authError.message }, { status: 400 });
+      // 3. Notify Super Admin about new student registration
+    await sendNewStudentRegistrationEmail({
+      studentName: fullName.trim(),
+      studentEmail: email.trim().toLowerCase(),
+      method: "Email Sign-Up",
+      prnNumber: prnNumber.trim().toUpperCase(),
+      mobileNumber: mobileNumber.trim(),
+    }).catch((e) => console.error("Registration email alert failed:", e));
+
+    return NextResponse.json({ error: authError.message }, { status: 400 });
     }
 
     const userId = authData.user.id;
@@ -67,6 +77,15 @@ export async function POST(req: NextRequest) {
     } catch {
       await supabaseAdmin.from("profiles").upsert(profilePayload);
     }
+
+    // 3. Notify Super Admin about new student registration
+    await sendNewStudentRegistrationEmail({
+      studentName: fullName.trim(),
+      studentEmail: email.trim().toLowerCase(),
+      method: "Email Sign-Up",
+      prnNumber: prnNumber.trim().toUpperCase(),
+      mobileNumber: mobileNumber.trim(),
+    }).catch((e) => console.error("Registration email alert failed:", e));
 
     return NextResponse.json({
       success: true,

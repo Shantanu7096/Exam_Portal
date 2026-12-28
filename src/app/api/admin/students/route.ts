@@ -85,21 +85,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const { user, errorResponse } = await requireAdmin();
+  const { errorResponse } = await requireAdmin();
   if (errorResponse) return errorResponse;
-
-  const superAdminEmail = (
-    process.env.SUPER_ADMIN_EMAIL || "skpatil6396@gmail.com"
-  )
-    .trim()
-    .toLowerCase();
-
-  if ((user?.email || "").trim().toLowerCase() !== superAdminEmail) {
-    return NextResponse.json(
-      { error: "Forbidden: Only the Super Administrator can remove students." },
-      { status: 403 }
-    );
-  }
 
   try {
     const { searchParams } = new URL(req.url);

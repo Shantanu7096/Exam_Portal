@@ -65,6 +65,47 @@ export async function sendEmail({
   }
 }
 
+export async function sendNewStudentRegistrationEmail({
+  studentName,
+  studentEmail,
+  method,
+  prnNumber,
+  mobileNumber,
+}: {
+  studentName: string;
+  studentEmail: string;
+  method: "Email Sign-Up" | "Google OAuth";
+  prnNumber?: string;
+  mobileNumber?: string;
+}): Promise<EmailResult> {
+  const superAdminEmail = (
+    process.env.SUPER_ADMIN_EMAIL || "skpatil6396@gmail.com"
+  )
+    .trim()
+    .toLowerCase();
+
+  return sendEmail({
+    to: superAdminEmail,
+    subject: `New Student Registered: ${studentName} (${studentEmail})`,
+    html: `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 540px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff;">
+        <h2 style="color: #0f172a; margin-top: 0;">New Student Registration</h2>
+        <p style="color: #475569; font-size: 14px; line-height: 1.6;">
+          A new candidate has registered on <strong>PrepPulse</strong>:
+        </p>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin: 16px 0; font-size: 14px; color: #1e293b;">
+          <p style="margin: 4px 0;"><strong>Name:</strong> ${studentName}</p>
+          <p style="margin: 4px 0;"><strong>Email:</strong> ${studentEmail}</p>
+          <p style="margin: 4px 0;"><strong>Method:</strong> ${method}</p>
+          ${prnNumber ? `<p style="margin: 4px 0;"><strong>PRN / Roll No:</strong> ${prnNumber}</p>` : ""}
+          ${mobileNumber ? `<p style="margin: 4px 0;"><strong>Mobile:</strong> ${mobileNumber}</p>` : ""}
+          <p style="margin: 4px 0;"><strong>Registered At:</strong> ${new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</p>
+        </div>
+      </div>
+    `,
+  });
+}
+
 export async function sendOtpEmail(
   toEmail: string,
   fullName: string,

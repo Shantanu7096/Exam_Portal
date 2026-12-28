@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { sendNewStudentRegistrationEmail } from "@/lib/email";
 
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
@@ -45,20 +46,30 @@ export async function GET(request: Request) {
           .eq("id", data.user.id)
           .maybeSingle();
 
+        const isNewStudentProfile = !existingProfile;
         const resolvedRole = existingProfile?.role || "student";
+        const resolvedName =
+          data.user.user_metadata?.full_name ||
+          data.user.user_metadata?.name ||
+          "Student Candidate";
 
         await supabaseAdmin.from("profiles").upsert(
           {
             id: data.user.id,
-            full_name:
-              data.user.user_metadata?.full_name ||
-              data.user.user_metadata?.name ||
-              "Student Candidate",
+            full_name: resolvedName,
             role: resolvedRole,
             allowed_attempts: 3,
           },
           { onConflict: "id" }
         );
+
+        if (isNewStudentProfile && resolvedRole === "student" && data.user.email) {
+          await sendNewStudentRegistrationEmail({
+            studentName: resolvedName,
+            studentEmail: data.user.email,
+            method: "Google OAuth",
+          }).catch((e) => console.error("Google OAuth registration alert failed:", e));
+        }
 
         // Require OTP verification for Google sign-ups/logins not yet OTP-verified
         if (
