@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { sendExamResultEmail } from "@/lib/email";
 
 export async function POST(req: NextRequest) {
   try {
@@ -84,12 +85,57 @@ export async function POST(req: NextRequest) {
         .upsert(rows, { onConflict: "user_exam_id,question_id" });
     }
 
+    const percentage =
+      totalMarks > 0 ? ((finalScore / totalMarks) * 100).toFixed(1) : "0.0";
+
+    // Send exam result scorecard email to the student (non-blocking if email provider unconfigured)
+    try {
+      const [{ data: ueRow }, { data: examRow }] = await Promise.all([
+        supabase
+          .from("user_exams")
+          .select("user_id")
+          .eq("id", userExamId)
+          .maybeSingle(),
+        supabase
+          .from("exams")
+          .select("title")
+          .eq("id", examId)
+          .maybeSingle(),
+      ]);
+
+      if (ueRow?.user_id) {
+        const { data: userRes } = await supabase.auth.admin.getUserById(
+          ueRow.user_id
+        );
+        const studentEmail = userRes?.user?.email;
+        if (studentEmail) {
+          const studentName =
+            userRes.user?.user_metadata?.full_name ||
+            userRes.user?.user_metadata?.name ||
+            "Candidate";
+          const origin = new URL(req.url).origin;
+          await sendExamResultEmail({
+            toEmail: studentEmail,
+            studentName,
+            examTitle: examRow?.title || "Assessment",
+            score: finalScore,
+            totalMarks,
+            percentage,
+            status: finalStatus,
+            resultsUrl: `${origin}/student/results/${userExamId}`,
+          });
+        }
+      }
+    } catch (emailErr) {
+      console.error("Result email notification error:", emailErr);
+    }
+
     return NextResponse.json({
       success: true,
       status: finalStatus,
       score: finalScore,
       totalMarks,
-      percentage: totalMarks > 0 ? ((finalScore / totalMarks) * 100).toFixed(1) : "0.0",
+      percentage,
       reason: reason || "Normal Submission",
     });
   } catch (err: any) {

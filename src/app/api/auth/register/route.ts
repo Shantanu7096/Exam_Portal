@@ -33,6 +33,8 @@ export async function POST(req: NextRequest) {
           mobile_number: mobileNumber.trim(),
           role: "student",
           allowed_attempts: 3,
+          otp_verified: false,
+          otp_pending: true,
         },
       });
 

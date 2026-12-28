@@ -7,6 +7,7 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth-guard";
 import { formatQuestionWithImage } from "@/lib/question-format";
+import { notifyStudentsOfScheduledExam } from "@/lib/exam-notifications";
 
 export async function POST(req: NextRequest) {
   const { errorResponse } = await requireAdmin();
@@ -155,6 +156,18 @@ export async function POST(req: NextRequest) {
       .from("exams")
       .update({ total_questions: rowsToInsert.length })
       .eq("id", targetExamId);
+
+    if (isScheduled && startTime) {
+      await notifyStudentsOfScheduledExam(supabase, {
+        examId: targetExamId,
+        title:
+          examTitle || `AI Practice Test - ${new Date().toLocaleDateString()}`,
+        startTime,
+        endTime,
+        duration: Number(duration),
+        origin: new URL(req.url).origin,
+      });
+    }
 
     return NextResponse.json({
       success: true,

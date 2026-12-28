@@ -11,11 +11,13 @@ import {
   XCircle,
   Eye,
   RefreshCw,
+  Mail,
 } from "lucide-react";
 
 export default function AdminExamsListPage() {
   const [exams, setExams] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [remindingId, setRemindingId] = useState<string | null>(null);
 
   const fetchExams = async () => {
     try {
@@ -52,6 +54,29 @@ export default function AdminExamsListPage() {
       }
     } catch (e) {
       console.error(e);
+    }
+  };
+
+  const handleSendReminder = async (examId: string, title: string) => {
+    try {
+      setRemindingId(examId);
+      const res = await fetch("/api/admin/exams", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sendReminder", examId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to send reminder emails.");
+      } else {
+        alert(
+          `Reminder email sent for "${title}" to ${data.sentCount || 0} student(s).`
+        );
+      }
+    } catch (e: any) {
+      alert("Error: " + e.message);
+    } finally {
+      setRemindingId(null);
     }
   };
 
@@ -178,6 +203,18 @@ export default function AdminExamsListPage() {
                       </button>
                     </td>
                     <td className="py-4 px-6 text-right space-x-2">
+                      {exam.isScheduled && (
+                        <button
+                          type="button"
+                          disabled={remindingId === exam.id}
+                          onClick={() => handleSendReminder(exam.id, exam.title)}
+                          className="inline-flex items-center space-x-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded text-xs font-semibold disabled:opacity-50"
+                          title="Email reminder to students"
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                          <span>{remindingId === exam.id ? "Sending..." : "Remind"}</span>
+                        </button>
+                      )}
                       <Link
                         href={`/admin/exams/${exam.id}`}
                         className="inline-block px-3 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-100 rounded text-xs font-semibold"

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth-guard";
+import { notifyStudentsOfScheduledExam } from "@/lib/exam-notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -109,6 +110,18 @@ export async function POST(req: NextRequest) {
     }
 
     const meta = parseExamMetadata(exam.description);
+
+    if (meta.isScheduled && meta.startTime) {
+      await notifyStudentsOfScheduledExam(supabase, {
+        examId: exam.id,
+        title: exam.title,
+        startTime: meta.startTime,
+        endTime: meta.endTime,
+        duration: exam.duration,
+        origin: new URL(req.url).origin,
+      });
+    }
+
     return NextResponse.json({
       success: true,
       exam: {
@@ -129,9 +142,47 @@ export async function PATCH(req: NextRequest) {
   if (errorResponse) return errorResponse;
 
   try {
-    const { examId, isActive, isScheduled, startTime, endTime, summary } =
-      await req.json();
+    const body = await req.json();
+    const { action, examId, isActive, isScheduled, startTime, endTime, summary } =
+      body;
     const supabase = createAdminClient();
+
+    if (action === "sendReminder" && examId) {
+      const { data: exam, error } = await supabase
+        .from("exams")
+        .select("*")
+        .eq("id", examId)
+        .single();
+
+      if (error || !exam) {
+        return NextResponse.json(
+          { error: error?.message || "Exam not found" },
+          { status: 404 }
+        );
+      }
+
+      const meta = parseExamMetadata(exam.description);
+      const result = await notifyStudentsOfScheduledExam(supabase, {
+        examId: exam.id,
+        title: exam.title,
+        startTime: meta.startTime || new Date().toISOString(),
+        endTime: meta.endTime,
+        duration: exam.duration,
+        origin: new URL(req.url).origin,
+      });
+
+      if (!result.configured) {
+        return NextResponse.json(
+          { error: "RESEND_API_KEY is not configured in environment variables." },
+          { status: 400 }
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        sentCount: result.sentCount,
+      });
+    }
 
     // If updating schedule metadata
     if (isScheduled !== undefined || startTime !== undefined || endTime !== undefined || summary !== undefined) {

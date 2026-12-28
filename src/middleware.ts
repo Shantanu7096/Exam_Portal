@@ -53,6 +53,11 @@ export async function middleware(request: NextRequest) {
       return response;
     }
 
+    // Allow authenticated users on /verify-otp and /api/auth/*
+    if (path === "/verify-otp" || path.startsWith("/api/auth")) {
+      return response;
+    }
+
     // Protect /api/admin/* endpoints
     if (path.startsWith("/api/admin")) {
       if (!user) {
@@ -82,6 +87,12 @@ export async function middleware(request: NextRequest) {
         const redirectUrl = new URL("/login", request.url);
         redirectUrl.searchParams.set("redirect", path);
         return NextResponse.redirect(redirectUrl);
+      }
+    }
+
+    if (user && (path.startsWith("/student") || path.startsWith("/exam"))) {
+      if (user.user_metadata?.otp_pending === true) {
+        return NextResponse.redirect(new URL("/verify-otp", request.url));
       }
     }
 

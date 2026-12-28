@@ -83,7 +83,7 @@ export default function CandidateLoginPage() {
           throw new Error(data.error || "Failed to register candidate account.");
         }
 
-        setSuccessMessage("Candidate account created! Logging in...");
+        setSuccessMessage("Account created! Redirecting to OTP verification...");
 
         // Auto sign in with credentials
         const { error: signInErr } = await supabase.auth.signInWithPassword({
@@ -93,7 +93,7 @@ export default function CandidateLoginPage() {
 
         if (signInErr) throw signInErr;
 
-        window.location.href = "/student/dashboard";
+        window.location.href = "/verify-otp";
       } else {
         // Sign In Candidate
         const { data, error } = await supabase.auth.signInWithPassword({

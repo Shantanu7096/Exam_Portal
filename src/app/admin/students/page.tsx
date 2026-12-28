@@ -18,7 +18,7 @@ export default async function StudentManagementPage() {
     } = await serverSupabase.auth.getUser();
 
     const superAdminEmail = (
-      process.env.SUPER_ADMIN_EMAIL || "admin@exam.com"
+      process.env.SUPER_ADMIN_EMAIL || "skpatil6396@gmail.com"
     )
       .trim()
       .toLowerCase();

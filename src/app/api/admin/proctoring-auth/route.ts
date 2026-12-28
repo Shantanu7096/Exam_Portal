@@ -8,7 +8,7 @@ export async function GET() {
   if (errorResponse) return errorResponse;
 
   const superAdminEmail = (
-    process.env.SUPER_ADMIN_EMAIL || "admin@exam.com"
+    process.env.SUPER_ADMIN_EMAIL || "skpatil6396@gmail.com"
   )
     .trim()
     .toLowerCase();

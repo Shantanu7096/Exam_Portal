@@ -193,7 +193,7 @@ export default function AdminShell({
             </span>
           </div>
 
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-2.5 sm:space-x-3">
             <Link
               href="/admin/exams/new"
               className="px-3 sm:px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-[11px] sm:text-xs font-bold uppercase tracking-wider shadow transition flex items-center space-x-1.5"
@@ -202,6 +202,12 @@ export default function AdminShell({
               <span className="hidden sm:inline">Create AI Practice Test</span>
               <span className="sm:hidden">AI Test</span>
             </Link>
+
+            <SignOutButton
+              redirectTo="/admin/login"
+              label="Sign Out"
+              className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center space-x-1.5"
+            />
           </div>
         </header>
 

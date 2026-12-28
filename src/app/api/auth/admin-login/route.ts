@@ -68,8 +68,14 @@ export async function POST(req: NextRequest) {
       .eq("id", data.user.id)
       .maybeSingle();
 
+    const superAdminEmail = (
+      process.env.SUPER_ADMIN_EMAIL || "skpatil6396@gmail.com"
+    )
+      .trim()
+      .toLowerCase();
+
     const role = profile?.role || data.user.user_metadata?.role;
-    if (role !== "admin" && cleanEmail !== "admin@exam.com") {
+    if (role !== "admin" && cleanEmail !== superAdminEmail) {
       await supabase.auth.signOut();
       return NextResponse.json(
         {

@@ -44,7 +44,7 @@ export default function StudentLayout({
             <SignOutButton
               redirectTo="/login"
               label="Sign Out"
-              className="text-xs font-semibold text-rose-600 border border-rose-200 hover:bg-rose-50 px-3 py-1.5 rounded-md transition flex items-center space-x-1"
+              className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 px-3 py-1.5 rounded-lg transition flex items-center space-x-1.5 shadow-sm"
             />
           </nav>
         </div>

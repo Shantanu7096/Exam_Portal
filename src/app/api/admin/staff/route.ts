@@ -48,7 +48,8 @@ export async function GET() {
             "Administrator",
           designation:
             user.user_metadata?.designation ||
-            (user.email === "admin@exam.com"
+            (user.email?.toLowerCase() ===
+            (process.env.SUPER_ADMIN_EMAIL || "skpatil6396@gmail.com").toLowerCase()
               ? "Super Administrator"
               : "Exam Coordinator / Faculty"),
           role: "admin",
