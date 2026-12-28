@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { LogOut, Trophy, Mic, LayoutGrid } from "lucide-react";
+import { LogOut, Trophy, Mic, LayoutGrid, Sparkles } from "lucide-react";
 import StudentCopilot from "@/components/student/StudentCopilot";
 import BrandLogo from "@/components/BrandLogo";
 import SignOutButton from "@/components/SignOutButton";
@@ -25,6 +25,14 @@ export default function StudentLayout({
             >
               <LayoutGrid className="w-4 h-4 text-blue-600" />
               <span>Prep Hub</span>
+            </Link>
+            <Link
+              href="/student/practice"
+              className="text-xs sm:text-sm font-semibold text-slate-700 hover:text-indigo-600 px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 transition flex items-center space-x-1.5"
+            >
+              <Sparkles className="w-4 h-4 text-indigo-600" />
+              <span className="hidden sm:inline">Practice Test</span>
+              <span className="sm:hidden">Practice</span>
             </Link>
             <Link
               href="/student/mock-interview"

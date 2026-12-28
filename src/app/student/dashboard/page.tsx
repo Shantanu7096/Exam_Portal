@@ -160,26 +160,45 @@ export default async function StudentDashboard() {
           </p>
         </div>
 
-        <Link
-          href="/student/mock-interview"
-          className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 rounded-xl p-4 border border-white/15 shadow-lg transition flex items-center space-x-3 shrink-0"
-        >
-          <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center">
-            <Mic className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <span className="text-[10px] text-purple-200 uppercase font-bold tracking-wider block">
-              AI Interviewer
-            </span>
-            <span className="text-sm font-extrabold text-white">
-              Start Mock Interview &rarr;
-            </span>
-          </div>
-        </Link>
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <Link
+            href="/student/practice"
+            className="bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 rounded-xl p-4 border border-white/15 shadow-lg transition flex items-center space-x-3"
+          >
+            <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center">
+              <Sparkles className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <span className="text-[10px] text-blue-100 uppercase font-bold tracking-wider block">
+                Topic &amp; Reference AI
+              </span>
+              <span className="text-sm font-extrabold text-white">
+                Custom Practice Test &rarr;
+              </span>
+            </div>
+          </Link>
+
+          <Link
+            href="/student/mock-interview"
+            className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 rounded-xl p-4 border border-white/15 shadow-lg transition flex items-center space-x-3"
+          >
+            <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center">
+              <Mic className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <span className="text-[10px] text-purple-200 uppercase font-bold tracking-wider block">
+                AI Interviewer
+              </span>
+              <span className="text-sm font-extrabold text-white">
+                Start Mock Interview &rarr;
+              </span>
+            </div>
+          </Link>
+        </div>
       </div>
 
       {/* Quick Feature Hub Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <a
           href="#mock-tests"
           className="bg-white border border-slate-200 hover:border-blue-400 rounded-xl p-4 shadow-sm transition flex items-center space-x-3"
@@ -192,6 +211,19 @@ export default async function StudentDashboard() {
             <p className="text-[11px] text-slate-500">{exams.length} Active</p>
           </div>
         </a>
+
+        <Link
+          href="/student/practice"
+          className="bg-white border border-slate-200 hover:border-indigo-400 rounded-xl p-4 shadow-sm transition flex items-center space-x-3"
+        >
+          <div className="p-2 rounded-lg bg-indigo-50 text-indigo-600">
+            <Sparkles className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-xs font-bold text-slate-900">Practice Test</p>
+            <p className="text-[11px] text-slate-500">Custom AI Topic</p>
+          </div>
+        </Link>
 
         <a
           href="#syllabus"

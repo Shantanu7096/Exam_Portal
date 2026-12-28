@@ -170,3 +170,100 @@ CRITICAL REQUIREMENTS:
 
 // Backward-compatible alias for image extraction callers
 export const extractQuestionsFromImage = extractQuestionsFromDocument;
+
+export async function generateStudentPracticeQuestions({
+  category,
+  topic,
+  questionCount,
+  isCoding,
+  referenceBase64,
+  referenceMimeType,
+  referenceText,
+}: {
+  category: string;
+  topic: string;
+  questionCount: number;
+  isCoding: boolean;
+  referenceBase64?: string;
+  referenceMimeType?: string;
+  referenceText?: string;
+}): Promise<GeneratedQuestionItem[]> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey.includes("Dummy") || apiKey === "") {
+    throw new Error(
+      "GEMINI_API_KEY is not configured. Please ask your administrator to add it in Vercel environment variables."
+    );
+  }
+
+  const genAI = new GoogleGenerativeAI(apiKey);
+  const model = genAI.getGenerativeModel({
+    model: "gemini-1.5-flash",
+    generationConfig: {
+      responseMimeType: "application/json",
+      temperature: 0.25,
+    },
+  });
+
+  const formatRules = isCoding
+    ? `
+MODE: CODING ASSESSMENT (${questionCount} coding problem(s))
+1. Generate EXACTLY ${questionCount} coding implementation problem(s) on "${topic}" (${category}).
+2. Each problem MUST include: clear problem statement, Input Format, Output Format, Constraints, and 1-2 Sample Input/Output examples.
+3. Set "type": "essay" and "options": [].
+4. Set "correct_answer" to a clean, optimal reference solution (Python/C++/Java) and approach summary.
+5. Set "explanation" to a clear step-by-step algorithm walkthrough with Time & Space complexity.`
+    : `
+MODE: TIMED MCQ PRACTICE (${questionCount} MCQ(s))
+1. Generate EXACTLY ${questionCount} multiple-choice questions strictly on "${topic}" (${category}).
+2. Every question MUST have "type": "mcq" and EXACTLY 4 options in "options".
+3. Set "correct_answer" to the EXACT string matching one of the 4 options.
+4. Set "explanation" to a clear step-by-step solution (formulas, shortcuts, or reasoning).`;
+
+  const referenceNote = referenceBase64
+    ? "Use the attached reference book / study material document as your primary source for this topic. If the document has an answer key at the end, respect it."
+    : referenceText
+    ? `Use the following reference material as your primary source:\n${referenceText.slice(0, 25000)}`
+    : "Generate original, exam-standard questions tailored to this topic.";
+
+  const prompt = `
+You are an expert placement & competitive exam question generator.
+${formatRules}
+
+REFERENCE SOURCE:
+${referenceNote}
+
+Output STRICT JSON array:
+[
+  {
+    "question_text": "string",
+    "type": "${isCoding ? "essay" : "mcq"}",
+    "options": ${isCoding ? "[]" : '["Option 1", "Option 2", "Option 3", "Option 4"]'},
+    "correct_answer": "exact option string or reference code solution",
+    "explanation": "clear step-by-step explanation"
+  }
+]
+`;
+
+  const parts: any[] = [prompt];
+  if (referenceBase64 && referenceMimeType) {
+    parts.push({
+      inlineData: {
+        data: referenceBase64,
+        mimeType: referenceMimeType,
+      },
+    });
+  }
+
+  const result = await model.generateContent(parts);
+  const textResponse = result.response.text();
+  try {
+    const cleaned = textResponse.replace(/```json\n?|\n?```/g, "").trim();
+    const parsed = JSON.parse(cleaned);
+    return Array.isArray(parsed)
+      ? (parsed.slice(0, questionCount) as GeneratedQuestionItem[])
+      : [];
+  } catch (err) {
+    console.error("Student practice generation parse error:", textResponse, err);
+    throw new Error("Could not generate valid practice questions from AI.");
+  }
+}
