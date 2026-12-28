@@ -17,6 +17,7 @@ import {
   Medal,
 } from "lucide-react";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import MaterialCardsGrid from "@/components/student/MaterialCardsGrid";
 import { listStudyMaterialsAndFolders } from "@/lib/study-materials";
 
@@ -69,9 +70,15 @@ export default async function StudentDashboard() {
   let studyMaterials: any[] = [];
   let materialFolders: string[] = [];
   let leaderboard: LeaderboardEntry[] = [];
+  let myResults: any[] = [];
 
   try {
-    const [examsRes, materialsResult, resultsRes] = await Promise.all([
+    const serverSupabase = await createClient();
+    const {
+      data: { user },
+    } = await serverSupabase.auth.getUser();
+
+    const [examsRes, materialsResult, resultsRes, myResultsRes] = await Promise.all([
       supabase
         .from("exams")
         .select("*")
@@ -93,7 +100,36 @@ export default async function StudentDashboard() {
         )
         .eq("status", "completed")
         .not("score", "is", null),
+      user?.id
+        ? supabase
+            .from("user_exams")
+            .select(
+              `
+              id,
+              status,
+              score,
+              attempts_used,
+              completed_at,
+              started_at,
+              exams (
+                id,
+                title,
+                type,
+                total_questions,
+                duration
+              )
+            `
+            )
+            .eq("user_id", user.id)
+            .in("status", ["completed", "disqualified"])
+            .order("completed_at", { ascending: false })
+            .limit(20)
+        : Promise.resolve({ data: [], error: null }),
     ]);
+
+    if (!myResultsRes.error && myResultsRes.data) {
+      myResults = myResultsRes.data;
+    }
 
     if (!examsRes.error && examsRes.data) {
       exams = examsRes.data;
@@ -434,6 +470,108 @@ export default async function StudentDashboard() {
                 </div>
               );
             })}
+          </div>
+        )}
+      </section>
+
+      {/* My Recent Test Results & Scorecards (Mock + Practice Tests) */}
+      <section
+        id="my-results"
+        className="scroll-mt-20 bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-700">
+              <BookCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-slate-900">
+                My Test Results &amp; Scorecards
+              </h2>
+              <p className="text-xs text-slate-500">
+                Review your scores, answers, and step-by-step explanations for
+                both Mock Tests and Practice Tests.
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-semibold px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-full self-start sm:self-auto">
+            {myResults.length} Completed
+          </span>
+        </div>
+
+        {myResults.length === 0 ? (
+          <div className="text-center py-6 text-slate-400">
+            <p className="text-xs text-slate-500">
+              You haven&apos;t completed any Mock or Practice tests yet. Start a
+              test above to see your scorecard here.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                  <th className="py-3 px-4">Assessment</th>
+                  <th className="py-3 px-4">Type</th>
+                  <th className="py-3 px-4">Score</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Date</th>
+                  <th className="py-3 px-4 text-right">Solutions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {myResults.map((r: any) => (
+                  <tr key={r.id} className="hover:bg-slate-50">
+                    <td className="py-3 px-4 font-semibold text-slate-900">
+                      {r.exams?.title || "Assessment"}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                          r.exams?.type === "practice"
+                            ? "bg-purple-100 text-purple-700"
+                            : "bg-blue-100 text-blue-700"
+                        }`}
+                      >
+                        {r.exams?.type === "practice" ? "Practice" : "Mock"}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 font-extrabold text-indigo-700">
+                      {r.score ?? 0}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                          r.status === "disqualified"
+                            ? "bg-rose-100 text-rose-700"
+                            : "bg-emerald-100 text-emerald-700"
+                        }`}
+                      >
+                        {r.status}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-xs text-slate-500">
+                      {r.completed_at
+                        ? new Date(r.completed_at).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })
+                        : "—"}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <Link
+                        href={`/student/results/${r.id}`}
+                        className="inline-flex items-center space-x-1 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline"
+                      >
+                        <span>View Answers</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>

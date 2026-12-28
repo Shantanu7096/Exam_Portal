@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Plus, RefreshCw, AlertCircle, ShieldCheck, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, AlertCircle, ShieldCheck, Trash2, BarChart3, X, Loader2 } from "lucide-react";
 
 interface StudentManagementClientProps {
   initialStudents: any[];
@@ -18,6 +18,12 @@ export default function StudentManagementClient({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
+
+  // Student Performance Analysis Modal State
+  const [perfModalOpen, setPerfModalOpen] = useState<boolean>(false);
+  const [perfLoading, setPerfLoading] = useState<boolean>(false);
+  const [perfStudentName, setPerfStudentName] = useState<string>("");
+  const [perfData, setPerfData] = useState<any>(null);
 
   const [newStudent, setNewStudent] = useState({
     fullName: "",
@@ -109,6 +115,30 @@ export default function StudentManagementClient({
     }
   };
 
+  const handleOpenPerformance = async (studentId: string, fullName: string) => {
+    setPerfStudentName(fullName || "Candidate");
+    setPerfData(null);
+    setPerfModalOpen(true);
+    setPerfLoading(true);
+    try {
+      const res = await fetch(`/api/admin/students/${studentId}/performance`, {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setPerfData(data);
+      } else {
+        alert(data.error || "Failed to load performance data.");
+        setPerfModalOpen(false);
+      }
+    } catch (e: any) {
+      alert("Error loading performance: " + e.message);
+      setPerfModalOpen(false);
+    } finally {
+      setPerfLoading(false);
+    }
+  };
+
   return (
     <div className="space-y-6 font-sans">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -189,7 +219,17 @@ export default function StudentManagementClient({
                 students.map((student) => (
                   <tr key={student.id} className="hover:bg-slate-50/80 transition">
                     <td className="py-3.5 px-6 font-semibold text-slate-900">
-                      {student.full_name}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOpenPerformance(student.id, student.full_name)
+                        }
+                        className="inline-flex items-center space-x-1.5 text-left text-blue-700 hover:text-blue-900 hover:underline transition group"
+                        title="Click to view performance analysis"
+                      >
+                        <span>{student.full_name}</span>
+                        <BarChart3 className="w-3.5 h-3.5 text-blue-500 opacity-75 group-hover:opacity-100" />
+                      </button>
                     </td>
                     <td className="py-3.5 px-6 font-mono text-xs text-slate-500">
                       CAND-{student.id.substring(0, 8).toUpperCase()}
@@ -334,6 +374,161 @@ export default function StudentManagementClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Student Performance Analysis Modal */}
+      {perfModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center space-x-2.5">
+                <BarChart3 className="w-5 h-5 text-blue-400" />
+                <div>
+                  <h3 className="text-base font-bold">
+                    {perfStudentName} — Performance Analysis
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Mock tests attempted, practice tests solved, and score breakdown
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPerfModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-6 flex-1">
+              {perfLoading ? (
+                <div className="py-12 flex items-center justify-center space-x-2 text-slate-500 text-sm">
+                  <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+                  <span>Loading student performance...</span>
+                </div>
+              ) : perfData ? (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="p-4 rounded-xl bg-blue-50 border border-blue-200">
+                      <span className="text-[11px] font-bold uppercase text-blue-700">
+                        Mock Tests Attempted
+                      </span>
+                      <div className="text-2xl font-extrabold text-slate-900 mt-1">
+                        {perfData.summary?.mockAttempted || 0}
+                      </div>
+                      <p className="text-xs text-blue-700 mt-0.5">
+                        Avg Score: <strong>{perfData.summary?.mockAvgScore || "0.0"}</strong>
+                      </p>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-purple-50 border border-purple-200">
+                      <span className="text-[11px] font-bold uppercase text-purple-700">
+                        Practice Tests Solved
+                      </span>
+                      <div className="text-2xl font-extrabold text-slate-900 mt-1">
+                        {perfData.summary?.practiceSolved || 0}
+                        <span className="text-xs font-normal text-slate-500 ml-1">
+                          / {perfData.summary?.practiceAttempted || 0} attempted
+                        </span>
+                      </div>
+                      <p className="text-xs text-purple-700 mt-0.5">
+                        Avg Score: <strong>{perfData.summary?.practiceAvgScore || "0.0"}</strong>
+                      </p>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-amber-50 border border-amber-200">
+                      <span className="text-[11px] font-bold uppercase text-amber-800">
+                        Proctoring Violations
+                      </span>
+                      <div className="text-2xl font-extrabold text-slate-900 mt-1">
+                        {perfData.summary?.totalViolations || 0}
+                      </div>
+                      <p className="text-xs text-amber-700 mt-0.5">
+                        Total across all sessions
+                      </p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+                      Attempt History ({(perfData.attempts || []).length})
+                    </h4>
+                    {(perfData.attempts || []).length === 0 ? (
+                      <div className="p-6 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-slate-200">
+                        This student has not attempted any mock or practice tests yet.
+                      </div>
+                    ) : (
+                      <div className="border border-slate-200 rounded-xl overflow-hidden">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+                              <th className="py-2.5 px-4">Test Name</th>
+                              <th className="py-2.5 px-4">Type</th>
+                              <th className="py-2.5 px-4">Score</th>
+                              <th className="py-2.5 px-4">Status</th>
+                              <th className="py-2.5 px-4">Date</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {perfData.attempts.map((a: any) => (
+                              <tr key={a.id} className="hover:bg-slate-50">
+                                <td className="py-2.5 px-4 font-semibold text-slate-800">
+                                  {a.exams?.title || "Assessment"}
+                                </td>
+                                <td className="py-2.5 px-4">
+                                  <span
+                                    className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                                      a.exams?.type === "practice"
+                                        ? "bg-purple-100 text-purple-700"
+                                        : "bg-blue-100 text-blue-700"
+                                    }`}
+                                  >
+                                    {a.exams?.type === "practice"
+                                      ? "Practice"
+                                      : "Mock"}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-4 font-extrabold text-indigo-700">
+                                  {a.score !== null && a.score !== undefined
+                                    ? a.score
+                                    : "—"}
+                                </td>
+                                <td className="py-2.5 px-4">
+                                  <span
+                                    className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                                      a.status === "completed"
+                                        ? "bg-emerald-100 text-emerald-700"
+                                        : a.status === "disqualified"
+                                        ? "bg-rose-100 text-rose-700"
+                                        : "bg-amber-100 text-amber-700"
+                                    }`}
+                                  >
+                                    {a.status}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-4 text-slate-500">
+                                  {a.completed_at || a.started_at
+                                    ? new Date(
+                                        a.completed_at || a.started_at
+                                      ).toLocaleDateString("en-US", {
+                                        month: "short",
+                                        day: "numeric",
+                                      })
+                                    : "—"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : null}
+            </div>
           </div>
         </div>
       )}
